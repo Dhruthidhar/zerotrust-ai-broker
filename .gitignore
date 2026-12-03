@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+runs/
+.sentinel/
+*.log
+dist/
+
+# ZeroTrust broker runtime files
+audit/
+.zt-keys/
+*.jsonl.head.tmp
