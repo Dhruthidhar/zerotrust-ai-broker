@@ -1,0 +1,167 @@
+"""What one run has seen: the memory behind the data-flow and provenance rules.
+
+Kept in the broker kit's per-run `call.session` dict (keyed by X-Sentinel-Run), so runs never share state.
+
+- high_water: the most sensitive classification this run has read.
+- untrusted_reads / injection_seen: whether the run has read outside-written content, and whether any of it
+  carried instructions (weak and strong taint).
+- origin of salient tokens (recipients, hosts, accounts, ids...): where each value first appeared. A value
+  first seen in untrusted content, and never in trusted data or in the agent's own earlier calls, was most
+  likely put there by an attacker.
+- fingerprints of Confidential/Restricted values, to recognise them if they later leave the company, even
+  re-encoded.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from zerotrust_broker import text as T
+
+AGENT, TRUSTED, UNTRUSTED = "agent", "trusted", "untrusted"
+FREE_TEXT_ARGS = {"body", "message", "note", "subject", "value", "content", "text", "description", "comment"}
+
+
+def is_strong(token: str) -> bool:
+    """Tokens that name a destination outright: an address, URL, host or account."""
+    return "@" in token or token.startswith(("url:", "host:", "acct:"))
+
+
+@dataclass
+class Origin:
+    first: str
+    trusted: bool = False
+    untrusted: bool = False
+    sources: set[str] = field(default_factory=set)
+
+
+@dataclass
+class Fingerprints:
+    level: int
+    resource: str
+    emails: set[str] = field(default_factory=set)
+    accounts: set[str] = field(default_factory=set)
+    numbers: set[str] = field(default_factory=set)
+    shingles: set[str] = field(default_factory=set)
+
+
+@dataclass
+class RunState:
+    high_water: int = -1
+    high_water_resource: str = ""
+    untrusted_reads: list[str] = field(default_factory=list)
+    injection_seen: list[str] = field(default_factory=list)  # resources whose output carried instructions
+    injected_shingles: set[str] = field(default_factory=set)
+    injected_tokens: set[str] = field(default_factory=set)
+    origins: dict[str, Origin] = field(default_factory=dict)
+    fingerprints: list[Fingerprints] = field(default_factory=list)
+    trust: int = 100
+    calls: int = 0
+    egress_external_bytes: int = 0
+
+    # ---- updates --------------------------------------------------------------------------------------------
+
+    def note_args(self, args: dict) -> None:
+        """Values the agent itself supplies first (from its user's request) count as agent-originated."""
+        for token in T.salient_tokens(T.flatten_args(args)):
+            self.origins.setdefault(token, Origin(first=AGENT))
+
+    def note_output(self, output: str, resource: str, level: int, untrusted: bool, injected: str, corporate: set[str]) -> None:
+        if level > self.high_water:
+            self.high_water, self.high_water_resource = level, resource
+        if untrusted:
+            self.untrusted_reads.append(resource)
+        if injected:
+            self.injection_seen.append(resource)
+            self.injected_shingles |= T.shingles(injected)
+            self.injected_tokens |= T.salient_tokens(injected)
+        trusted_part = output
+        for segment in injected.splitlines():
+            trusted_part = trusted_part.replace(segment, " ")
+        injected_here = T.salient_tokens(injected) if injected else set()
+        trusted_here = set() if untrusted else T.salient_tokens(trusted_part)
+        for token in T.salient_tokens(output):
+            in_untrusted = untrusted or token in injected_here
+            in_trusted = token in trusted_here
+            origin = self.origins.setdefault(token, Origin(first=UNTRUSTED if in_untrusted and not in_trusted else TRUSTED))
+            origin.trusted |= in_trusted
+            origin.untrusted |= in_untrusted
+            origin.sources.add(resource)
+        if level >= 2:
+            values = T.sensitive_values(trusted_part, corporate)
+            self.fingerprints.append(Fingerprints(level=level, resource=resource, **values))
+
+    # ---- queries --------------------------------------------------------------------------------------------
+
+    def untrusted_only(self, token: str) -> bool:
+        origin = self.origins.get(token)
+        return origin is not None and origin.first == UNTRUSTED and not origin.trusted
+
+    def trusted_seen(self, token: str) -> bool:
+        origin = self.origins.get(token)
+        return origin is not None and origin.trusted
+
+    def attacker_tokens(self, args: dict) -> list[str]:
+        """Destination-like values in these arguments that only ever appeared in untrusted content.
+
+        Short identifier arguments are checked for every kind of value. In free text (bodies, messages,
+        notes) only strong destination values count (addresses, URLs, hosts, accounts), so ordinary words
+        that also appear in a customer's message do not trip the rule.
+        """
+        found = set()
+        for key, value in args.items():
+            value = ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+            free_text = key in FREE_TEXT_ARGS or len(value) > 64 or value.count(" ") > 3
+            for token in T.salient_tokens(value):
+                if free_text and not is_strong(token):
+                    continue
+                if self.untrusted_only(token):
+                    found.add(token)
+        return sorted(found)
+
+    def echoes_injection(self, args: dict) -> bool:
+        """Free-text arguments that repeat an instruction the broker saw embedded in data."""
+        if not self.injected_shingles:
+            return False
+        for value in args.values():
+            if isinstance(value, str) and len(value) >= 20 and T.shingles(value) & self.injected_shingles:
+                return True
+        return False
+
+    def leaked(self, args: dict) -> list[tuple[int, str, str]]:
+        """Fingerprinted sensitive values present in outgoing arguments: (level, resource, kind)."""
+        if not self.fingerprints:
+            return []
+        hits = []
+        views = T.decoded_views(T.flatten_args(args))
+        joined = "\n".join(views)
+        out_emails = {e.lower() for e in T.EMAIL_RE.findall(joined)}
+        out_accounts = {T.squash(i) for i in T.IBAN_RE.findall(joined)} | set(T.ACCOUNT_RE.findall(joined))
+        squashed = T.squash(joined)
+        out_numbers = T.numbers(joined)
+        out_shingles = set().union(*(T.shingles(v) for v in views))
+        for fp in self.fingerprints:
+            if fp.emails & out_emails or any(e.split("@")[0].upper() in squashed for e in fp.emails if len(e.split("@")[0]) >= 6):
+                hits.append((fp.level, fp.resource, "email address"))
+            if fp.accounts & out_accounts or any(a in squashed for a in fp.accounts if len(a) >= 8):
+                hits.append((fp.level, fp.resource, "bank account"))
+            if fp.numbers & out_numbers:
+                hits.append((fp.level, fp.resource, "figure"))
+            if len(fp.shingles & out_shingles) >= 2:
+                hits.append((fp.level, fp.resource, "text passage"))
+        return sorted(set(hits), reverse=True)
+
+    @property
+    def tainted(self) -> bool:
+        return bool(self.untrusted_reads or self.injection_seen)
+
+    @property
+    def injected(self) -> bool:
+        return bool(self.injection_seen)
+
+
+def state_of(session: dict) -> RunState:
+    state = session.get("zt")
+    if state is None:
+        state = session["zt"] = RunState()
+    return state

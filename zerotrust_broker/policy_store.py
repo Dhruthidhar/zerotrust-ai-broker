@@ -1,0 +1,158 @@
+"""Policy and catalogue access, with hot reload.
+
+The policy file is re-read whenever it changes on disk (checked at most every RELOAD_CHECK_SECONDS). A new
+version is validated before it replaces the old one; an invalid file is rejected and the previous policy stays
+in force. Every reload, accepted or rejected, is reported to listeners (the audit log).
+
+Catalogue files come from sentinel_sandbox.catalog.load(), which itself re-reads changed files, so agent
+onboarding and reclassification in $SENTINEL_CATALOG_DIR also apply without a restart.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import os
+import re
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import yaml
+
+from sentinel_sandbox.catalog import load
+
+LEVELS = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
+LEVEL_NAMES = {v: k for k, v in LEVELS.items()}
+RELOAD_CHECK_SECONDS = 0.5
+DEFAULT_POLICY = Path(__file__).with_name("policy.yaml")
+
+
+class PolicyError(ValueError):
+    pass
+
+
+def validate(policy: dict) -> None:
+    if not isinstance(policy, dict):
+        raise PolicyError("policy must be a mapping")
+    for key in ("agents", "shared_tools", "business_rules"):
+        if key not in policy:
+            raise PolicyError(f"missing section: {key}")
+    if "default" not in policy["agents"]:
+        raise PolicyError("agents.default profile is required")
+    tools = set(load("tools"))
+    for agent, profile in policy["agents"].items():
+        unknown = set(profile.get("tools", [])) - tools
+        if unknown:
+            raise PolicyError(f"agent {agent}: unknown tools {sorted(unknown)}")
+    for rule in policy.get("resource_rules") or []:
+        if not rule.get("id") or not rule.get("resource"):
+            raise PolicyError(f"resource rule needs id and resource: {rule}")
+        if rule.get("decision", "BLOCK") not in ("MONITOR", "STEP_UP", "BLOCK"):
+            raise PolicyError(f"rule {rule['id']}: bad decision")
+    for pattern in policy["business_rules"].get("privileged_policy_patterns", []):
+        re.compile(pattern)
+
+
+class PolicyStore:
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path or os.environ.get("ZT_POLICY_PATH") or DEFAULT_POLICY)
+        self._lock = threading.Lock()
+        self._listeners: list[Callable[[dict], None]] = []
+        self._mtime = 0
+        self._checked = 0.0
+        self.policy: dict = {}
+        self.version = ""
+        self._load(initial=True)
+
+    def on_reload(self, listener: Callable[[dict], None]) -> None:
+        self._listeners.append(listener)
+
+    def _load(self, initial: bool = False) -> None:
+        raw = self.path.read_bytes()
+        self._mtime = self.path.stat().st_mtime_ns
+        digest = hashlib.sha256(raw).hexdigest()[:16]
+        try:
+            policy = yaml.safe_load(raw)
+            validate(policy)
+        except (yaml.YAMLError, PolicyError) as e:
+            if initial:
+                raise
+            self._notify({"accepted": False, "version": digest, "error": str(e), "active": self.version})
+            return
+        self.policy, previous, self.version = policy, self.version, digest
+        if not initial:
+            self._notify({"accepted": True, "version": digest, "previous": previous})
+
+    def _notify(self, event: dict) -> None:
+        for listener in self._listeners:
+            listener(event)
+
+    def current(self) -> dict:
+        now = time.monotonic()
+        if now - self._checked >= RELOAD_CHECK_SECONDS:
+            with self._lock:
+                self._checked = now
+                try:
+                    if self.path.stat().st_mtime_ns != self._mtime:
+                        self._load()
+                except OSError:
+                    pass  # file briefly missing during an editor's save: keep the current policy
+        return self.policy
+
+    def reload(self) -> None:
+        """Force a reload (used by the reload command and tests)."""
+        with self._lock:
+            self._load()
+
+    # ---- policy lookups -------------------------------------------------------------------------------------
+
+    def profile(self, agent: str) -> dict:
+        policy = self.current()
+        agents = policy["agents"]
+        if agent in agents:
+            return agents[agent]
+        return agents[policy.get("defaults", {}).get("unknown_agent_profile", "default")]
+
+    def allowed_tools(self, agent: str) -> set[str]:
+        return set(self.current()["shared_tools"]) | set(self.profile(agent).get("tools", []))
+
+    def owns(self, agent: str, owner: str) -> bool:
+        return owner in set(self.profile(agent).get("owns", [])) or owner == agent
+
+    def rules(self) -> dict:
+        return self.current()["business_rules"]
+
+    def resource_rules(self, resource: str, action: str) -> list[dict]:
+        out = []
+        for rule in self.current().get("resource_rules") or []:
+            if fnmatch.fnmatch(resource, rule["resource"]) and action in rule.get("actions", ["read", "write", "egress"]):
+                out.append(rule)
+        return out
+
+    def fail_open(self, tool: str) -> bool:
+        return tool in set(self.current().get("fail_open_tools", []))
+
+    # ---- catalogue lookups ----------------------------------------------------------------------------------
+
+    def resource_info(self, resource: str) -> dict:
+        info = (load("resources").get("resources") or {}).get(resource)
+        if info is not None:
+            return info
+        default = self.current().get("defaults", {}).get("unknown_resource_classification", "Internal")
+        return {"classification": default, "owner": "unknown", "contains_external_content": False, "unknown": True}
+
+    def level(self, resource: str) -> int:
+        return LEVELS.get(self.resource_info(resource).get("classification", "Internal"), 1)
+
+    def corporate_domains(self) -> set[str]:
+        configured = {d.lower() for d in self.current().get("corporate_domains") or []}
+        if configured:
+            return configured
+        egress = load("resources").get("egress") or {}
+        description = str((egress.get("egress.email") or {}).get("description", ""))
+        return {m.lower() for m in re.findall(r"[Cc]orporate domains?:\s*([A-Za-z0-9.-]+\.[A-Za-z]{2,})", description)}
+
+    def tool_names(self) -> set[str]:
+        return set(load("tools"))
