@@ -28,7 +28,7 @@ VERIFY_EVERY = 5.0
 FIELDS = ("seq", "ts", "type", "run_id", "agent", "tool", "decision", "reason", "args", "resource", "action",
           "classification", "signals", "policy_ids", "risk_score", "trust_score", "agent_trust", "remediation",
           "approved", "executed", "is_error", "output_preview", "policy_version", "claimed_agent", "inspection",
-          "accepted", "hash", "broker_error")
+          "accepted", "hash", "broker_error", "taxonomy")
 
 
 class LogFollower:

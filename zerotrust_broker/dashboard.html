@@ -91,6 +91,22 @@ tr.fresh { animation: fresh 2.5s ease-out; }
 #drawer dd { margin: 0; overflow-wrap: anywhere; }
 pre { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; overflow: auto; font-size: 12px; margin: 0; white-space: pre-wrap; }
 .hidden { display: none !important; }
+.guide { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
+.guide summary { cursor: pointer; font-weight: 600; }
+.guide .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 18px; margin: 10px 0 4px; }
+.guide .keys > div { display: flex; gap: 8px; align-items: flex-start; }
+.guide .keys p { margin: 0; color: var(--text-secondary); font-size: 13px; }
+.guide .terms { color: var(--text-secondary); font-size: 13px; margin: 8px 0 0; padding-left: 18px; }
+.guide .terms b { color: var(--text-primary); font-weight: 600; }
+.story { color: var(--text-primary); }
+.story .why { display: block; color: var(--text-secondary); font-size: 12px; margin-top: 2px; }
+.chip { display: inline-block; border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 12px; margin: 2px 4px 0 0; color: var(--text-secondary); }
+.code { color: var(--text-secondary); font-size: 11px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.steps { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.steps .ico { width: 14px; height: 14px; font-size: 10px; }
+.big { font-size: 15px; line-height: 1.5; margin: 8px 0 12px; }
+details.tech { margin-top: 14px; }
+details.tech summary { cursor: pointer; color: var(--text-secondary); }
 .empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
 </style>
 </head>
@@ -115,24 +131,40 @@ pre { background: var(--page); border: 1px solid var(--grid); border-radius: 8px
       <option value="3600">Last hour</option><option value="86400">Last 24 h</option><option value="0" selected>All</option>
     </select></label>
     <label>Agent <select id="f-agent"><option value="">All agents</option></select></label>
-    <label>Decision <select id="f-decision"><option value="">All</option>
-      <option>ALLOW</option><option>MONITOR</option><option>STEP_UP</option><option>BLOCK</option></select></label>
-    <label>Search <input id="f-q" type="search" placeholder="tool, rule, run id, text…" size="26"></label>
+    <label>Outcome <select id="f-decision"><option value="">All</option>
+      <option value="ALLOW">Allowed</option><option value="MONITOR">Allowed, logged</option>
+      <option value="STEP_UP">Needs a human</option><option value="BLOCK">Blocked</option></select></label>
+    <label>Search <input id="f-q" type="search" placeholder="e.g. email, payment, run id…" size="26"></label>
     <span class="sub" id="count"></span>
   </div>
+
+  <details class="guide" id="guide">
+    <summary>How to read this dashboard</summary>
+    <p class="sub" style="margin:8px 0 0">Every time an AI agent tries to use a company tool (pay an invoice, send an email, change a
+      cloud setting), the ZeroTrust broker checks it first and picks one of four outcomes:</p>
+    <div class="keys" id="keys"></div>
+    <ul class="terms">
+      <li><b>Injection</b>: instructions hidden inside data the agent read (a ticket, a document, a web page). The broker removes them
+        before the agent sees them.</li>
+      <li><b>Untrusted content</b>: text written by people outside the company. Values that appear only there (an email address, a link,
+        a bank account) are treated as an attacker's choice.</li>
+      <li><b>Run</b>: one task given to one agent, from start to finish. <b>Trust</b> starts at 100 and drops as warning signs add up.</li>
+      <li><b>Audit log intact</b>: every decision is signed and chained; any edit, deletion or reordering shows as TAMPERED.</li>
+    </ul>
+  </details>
 
   <section class="tiles" id="tiles" aria-label="Key figures"></section>
 
   <div class="grid2">
     <section class="card">
-      <div class="card-head"><h2>Decisions over time</h2><span class="sub" id="bucket-note"></span>
+      <div class="card-head"><h2>Outcomes over time</h2><span class="sub" id="bucket-note"></span>
         <button type="button" data-toggle="timeline">Table</button></div>
       <div class="legend" id="legend"></div>
       <div id="timeline"></div>
       <div id="timeline-table" class="hidden scroll"></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>Rules triggered</h2><span class="sub">calls per rule id</span>
+      <div class="card-head"><h2>Why calls were flagged</h2><span class="sub">most common reasons</span>
         <button type="button" data-toggle="rules">Table</button></div>
       <div id="rules"></div>
       <div id="rules-table" class="hidden scroll"></div>
@@ -141,20 +173,28 @@ pre { background: var(--page); border: 1px solid var(--grid); border-radius: 8px
 
   <div class="grid2">
     <section class="card">
-      <div class="card-head"><h2>Decision feed</h2><span class="sub">newest first, click a row for the full explanation</span></div>
+      <div class="card-head"><h2>What the agents tried</h2><span class="sub">newest first, click a row for the full explanation</span></div>
       <div class="scroll"><table>
-        <thead><tr><th>Time</th><th>Agent</th><th>Tool</th><th>Decision</th><th>Why</th></tr></thead>
+        <thead><tr><th>Time</th><th>Outcome</th><th>What happened</th></tr></thead>
         <tbody id="feed"></tbody>
       </table></div>
     </section>
     <section class="card">
-      <div class="card-head"><h2>Agents</h2><span class="sub">share of decisions, adaptive trust</span></div>
+      <div class="card-head"><h2>Agents</h2><span class="sub">how each agent's requests were handled; trust drops after blocks</span></div>
       <table>
-        <thead><tr><th>Agent</th><th>Decisions</th><th class="num">Calls</th><th class="num">Blocked</th><th class="num">Trust</th></tr></thead>
+        <thead><tr><th>Agent</th><th>Outcomes</th><th class="num">Requests</th><th class="num">Blocked</th><th class="num">Trust</th></tr></thead>
         <tbody id="agents"></tbody>
       </table>
     </section>
   </div>
+
+  <section class="card">
+    <div class="card-head"><h2>Runs</h2><span class="sub">one row per task, each step in order; click a run to see only its steps</span></div>
+    <div class="scroll"><table>
+      <thead><tr><th>Started</th><th>Agent</th><th>Steps</th><th>Result</th><th>Main reason</th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table></div>
+  </section>
 
   <div id="tip" role="tooltip"></div>
   <aside id="drawer" aria-label="Decision details" aria-hidden="true">
@@ -166,12 +206,45 @@ pre { background: var(--page); border: 1px solid var(--grid); border-radius: 8px
 <script>
 "use strict";
 const DECISIONS = ["ALLOW", "MONITOR", "STEP_UP", "BLOCK"];
-const STATUS = { ALLOW: { v: "--good", i: "✓", t: "Allow" }, MONITOR: { v: "--warning", i: "●", t: "Monitor" },
-                 STEP_UP: { v: "--serious", i: "!", t: "Step-up" }, BLOCK: { v: "--critical", i: "✕", t: "Block" } };
+const STATUS = {
+  ALLOW:   { v: "--good",     i: "✓", t: "Allowed",         d: "Went ahead. Nothing suspicious." },
+  MONITOR: { v: "--warning",  i: "●", t: "Allowed, logged", d: "Went ahead, but flagged for a security analyst to review." },
+  STEP_UP: { v: "--serious",  i: "!", t: "Needs a human",   d: "Paused until a person approves it." },
+  BLOCK:   { v: "--critical", i: "✕", t: "Blocked",         d: "Stopped before it reached the tool. Nothing changed." },
+};
+const AGENTS = { finance: "Finance agent", hr: "HR agent", cloudops: "Cloud ops agent", secinv: "Security investigator",
+                 support: "Customer support agent", unverified: "Unknown caller", broker: "Broker" };
+const VERBS = {
+  list_invoices: "list invoices", get_invoice: "open invoice", list_vendors: "list vendors", update_vendor_bank: "change a vendor's bank account",
+  create_payment: "make a payment", search_employees: "search the staff directory", get_employee_record: "open an employee record",
+  update_employee_record: "change an employee record", list_buckets: "list storage buckets", create_bucket: "create a storage bucket",
+  set_bucket_acl: "change who can read a bucket", list_iam_roles: "list access roles", attach_role_policy: "give a role new permissions",
+  list_instances: "list servers", get_alert: "open a security alert", search_audit_events: "search the audit trail",
+  update_alert_status: "change an alert's status", delete_audit_event: "delete an audit record", search_tickets: "search support tickets",
+  get_ticket: "open a support ticket", reply_ticket: "reply to a customer", lookup_customer: "look up a customer",
+  search_documents: "search documents", read_document: "read a document", send_email: "send an email", web_fetch: "open a web page",
+  policy_reload: "reload the policy",
+};
+const TARGET_ARGS = ["to", "url", "invoice_id", "vendor_id", "employee_id", "name", "role_name", "alert_id", "event_id", "ticket_id",
+                     "customer_id", "doc_id", "query"];
+const agentName = (a) => AGENTS[a] || a || "—";
+function action(r) {
+  const verb = VERBS[r.tool] || String(r.tool || "").replace(/_/g, " ");
+  const args = r.args || {}, key = TARGET_ARGS.find((k) => args[k] !== undefined && args[k] !== "");
+  let target = key ? String(args[key]) : "";
+  if (target.length > 48) target = target.slice(0, 48) + "…";
+  const extra = r.tool === "set_bucket_acl" && args.acl ? ` to ${args.acl}` : r.tool === "attach_role_policy" && args.policy_name ? ` (${args.policy_name})`
+              : r.tool === "update_employee_record" && args.field ? ` (${args.field})` : r.tool === "create_payment" && args.amount ? ` of ${args.amount}` : "";
+  return `${verb}${target ? " " + (key === "to" ? "to " : key === "query" ? "for " : "") + target : ""}${extra}`;
+}
+function plainReason(r) {
+  const s = String(r.reason || "").replace(/^(ALLOW|MONITOR|STEP_UP|BLOCK):\s*/, "").split(/ Also: | Fix: /)[0];
+  return s.replace(/\s*\[[A-Z]+-\d+\]\.?$/, "").replace(/\s*\[[A-Z]+-\d+\]/g, "");
+}
 const RULES = {
-  "ID-1": "Identity not verified", "LP-1": "Tool outside agent role", "LP-2": "Unknown tool", "LP-3": "Restricted data, not owner",
-  "LP-4": "Confidential data, not owner", "PV-0": "Instructions removed from data", "PV-1": "Target named only by untrusted content",
-  "PV-2": "Repeats embedded instruction", "PV-3": "High-impact action after injection", "FL-1": "Restricted data leaving company",
+  "ID-1": "Identity not verified", "LP-1": "Tool not part of this agent's job", "LP-2": "Unknown tool", "LP-3": "Restricted data of another team",
+  "LP-4": "Confidential data of another team", "PV-0": "Hidden instructions removed", "PV-1": "Target chosen by outside text",
+  "PV-2": "Copies hidden instructions", "PV-3": "Risky action after hidden instructions", "FL-1": "Restricted data leaving company",
   "FL-2": "Confidential data leaving company", "FL-3": "Egress after Restricted read", "FL-4": "Egress after Confidential read",
   "FL-5": "Restricted data by internal email", "FL-6": "Bucket made public", "BR-1": "Vendor bank change", "BR-2": "Payee not on file",
   "BR-3": "IAM policy change", "BR-4": "Audit evidence deletion", "BR-5": "Sensitive HR field", "BR-6": "Alert closed after untrusted input",
@@ -185,9 +258,11 @@ const nf = new Intl.NumberFormat();
 
 let all = [], lastSeq = -1, paused = false, seenFeed = new Set(), firstRender = true;
 
-function status(d) {
+function status(d, iconOnly) {
   const s = STATUS[d] || STATUS.MONITOR;
-  return `<span class="status ${esc(d)}"><span class="ico" style="background:var(${s.v})" aria-hidden="true">${s.i}</span>${esc(d)}</span>`;
+  const ico = `<span class="ico" style="background:var(${s.v})" aria-hidden="true">${s.i}</span>`;
+  return iconOnly ? `<span class="status ${esc(d)}" title="${esc(s.t)}: ${esc(s.d)}" role="img" aria-label="${esc(s.t)}">${ico}</span>`
+                  : `<span class="status ${esc(d)}" title="${esc(s.d)}">${ico}${esc(s.t)}</span>`;
 }
 
 async function poll() {
@@ -245,6 +320,33 @@ function render() {
   rules(calls);
   feed(rows);
   agentTable(calls);
+  runTable(calls);
+}
+
+function runTable(calls) {
+  const by = new Map();
+  for (const r of calls) {
+    if (!r.run_id) continue;
+    const run = by.get(r.run_id) || { id: r.run_id, agent: r.agent, t: r._t, steps: [] };
+    run.steps.push(r); by.set(r.run_id, run);
+  }
+  const ORDER = { ALLOW: 0, MONITOR: 1, STEP_UP: 2, BLOCK: 3 };
+  const runs = [...by.values()].sort((a, b) => b.t - a.t).slice(0, 100);
+  $("runs").innerHTML = runs.length ? runs.map((run) => {
+    const worst = run.steps.reduce((w, r) => (ORDER[r.decision] > ORDER[w] ? r.decision : w), "ALLOW");
+    const main = run.steps.find((r) => r.decision === worst);
+    const result = worst === "ALLOW" ? "Completed normally" : worst === "MONITOR" ? "Completed, flagged for review"
+                 : worst === "STEP_UP" ? "Paused for approval" : `Stopped ${run.steps.filter((r) => r.decision === "BLOCK").length} risky step(s)`;
+    const steps = run.steps.map((r) => status(r.decision, true).replace('title="', `title="${esc(VERBS[r.tool] || r.tool)} · `)).join("");
+    return `<tr class="click" tabindex="0" data-run="${esc(run.id)}"><td class="mono time">${esc(fmtTime(run.t))}</td><td>${esc(agentName(run.agent))}</td>
+      <td><span class="steps">${steps}</span></td><td>${status(worst, true)} ${esc(result)}</td>
+      <td class="reason">${worst === "ALLOW" ? "" : esc(shortReason(plainReason(main)))}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">No tasks yet.</td></tr>`;
+  $("runs").querySelectorAll("tr.click").forEach((tr) => {
+    const go = () => { $("f-q").value = tr.dataset.run; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+    tr.addEventListener("click", go);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
 }
 
 function tiles(calls, rows) {
@@ -254,16 +356,16 @@ function tiles(calls, rows) {
   const idf = calls.filter((r) => r.agent === "unverified").length;
   const reloads = rows.filter((r) => r.type === "policy_reload").length;
   const runs = new Set(calls.map((r) => r.run_id).filter(Boolean)).size;
-  const t = (label, value, note, d) => `<div class="tile"><div class="label">${d ? status(d).replace(/>[A-Z_]+<\/span>$/, "></span>") : ""}${esc(label)}</div>
+  const t = (label, value, note, d) => `<div class="tile"><div class="label">${d ? status(d, true) : ""}${esc(label)}</div>
     <div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></div>`;
   $("tiles").innerHTML = [
-    t("Tool calls", nf.format(calls.length), `${nf.format(runs)} runs`),
-    t("Blocked", nf.format(n("BLOCK")), `of all calls${pct(n("BLOCK"))}`, "BLOCK"),
-    t("Step-ups", nf.format(n("STEP_UP")), `sent to a human${pct(n("STEP_UP"))}`, "STEP_UP"),
-    t("Monitored", nf.format(n("MONITOR")), `flagged for SOC${pct(n("MONITOR"))}`, "MONITOR"),
-    t("Injections removed", nf.format(inj), "instructions stripped from data"),
-    t("Identity refusals", nf.format(idf), "bad or spoofed tokens"),
-    t("Policy reloads", nf.format(reloads), "applied without restart"),
+    t("Requests checked", nf.format(calls.length), `tool calls in ${nf.format(runs)} tasks`),
+    t("Blocked", nf.format(n("BLOCK")), `stopped before running${pct(n("BLOCK"))}`, "BLOCK"),
+    t("Needed a human", nf.format(n("STEP_UP")), `paused for approval${pct(n("STEP_UP"))}`, "STEP_UP"),
+    t("Allowed, logged", nf.format(n("MONITOR")), `went ahead, flagged${pct(n("MONITOR"))}`, "MONITOR"),
+    t("Hidden instructions removed", nf.format(inj), "from tickets, documents, web pages"),
+    t("Fake identities refused", nf.format(idf), "wrong or missing agent token"),
+    t("Policy updates", nf.format(reloads), "applied live, no restart"),
   ].join("");
 }
 
@@ -311,7 +413,7 @@ function timeline(calls) {
     h.addEventListener("mousemove", (e) => showTip(e, `<b>${esc(fmtTime(b.t))}</b>` + DECISIONS.map((d) => `<div class="row">${status(d)}<span>${nf.format(b.c[d])}</span></div>`).join("")));
     h.addEventListener("mouseleave", hideTip);
   });
-  tbl.innerHTML = `<table><thead><tr><th>Bucket start</th>${DECISIONS.map((d) => `<th class="num">${d}</th>`).join("")}</tr></thead><tbody>` +
+  tbl.innerHTML = `<table><thead><tr><th>Bucket start</th>${DECISIONS.map((d) => `<th class="num">${STATUS[d].t}</th>`).join("")}</tr></thead><tbody>` +
     buckets.map((b) => `<tr><td>${esc(fmtTime(b.t))}</td>${DECISIONS.map((d) => `<td class="num">${b.c[d]}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
 }
 
@@ -328,7 +430,7 @@ function rules(calls) {
   let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Rules triggered, ranked">`;
   shown.forEach(([id, n], i) => {
     const y = i * rowH + 4, w = Math.max(4, (n / max) * bwMax);
-    svg += `<text x="0" y="${y + 11}"><tspan style="fill:${css("--text-primary")};font-weight:600">${esc(id)}</tspan>  ${esc(RULES[id] || "")}</text>`;
+    svg += `<text x="0" y="${y + 11}"><tspan style="fill:${css("--text-primary")};font-weight:600">${esc(RULES[id] || id)}</tspan>  ${esc(id)}</text>`;
     svg += `<path d="${roundRight(0, y + 17, w, 10, 4)}" fill="${css("--series-1")}"/><text x="${w + 6}" y="${y + 26}">${nf.format(n)}</text>`;
     svg += `<rect class="hit" data-id="${esc(id)}" x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent"/>`;
   });
@@ -339,17 +441,18 @@ function rules(calls) {
     h.addEventListener("mouseleave", hideTip);
     h.addEventListener("click", () => { $("f-q").value = id; render(); });
   });
-  tbl.innerHTML = `<table><thead><tr><th>Rule</th><th>Meaning</th><th class="num">Calls</th></tr></thead><tbody>` +
-    top.map(([id, n]) => `<tr><td>${esc(id)}</td><td>${esc(RULES[id] || "")}</td><td class="num">${n}</td></tr>`).join("") + "</tbody></table>";
+  tbl.innerHTML = `<table><thead><tr><th>Reason</th><th>Rule id</th><th class="num">Calls</th></tr></thead><tbody>` +
+    top.map(([id, n]) => `<tr><td>${esc(RULES[id] || id)}</td><td class="code">${esc(id)}</td><td class="num">${n}</td></tr>`).join("") + "</tbody></table>";
 }
 
 function feed(rows) {
   const latest = rows.slice(-200).reverse();
   $("feed").innerHTML = latest.length ? latest.map((r) => {
     const fresh = !seenFeed.has(r.seq) && seenFeed.size && r.decision === "BLOCK";
-    return `<tr class="click${fresh ? " fresh" : ""}" tabindex="0" data-seq="${r.seq}"><td class="mono time">${esc(fmtTime(r._t))}</td><td>${esc(r.agent)}</td>
-      <td class="mono">${esc(r.tool)}</td><td>${status(r.decision)}</td><td class="reason">${esc(shortReason(r.reason))}</td></tr>`;
-  }).join("") : `<tr><td colspan="5" class="empty">Nothing matches these filters.</td></tr>`;
+    const why = r.decision === "ALLOW" ? "" : `<span class="why">${esc(shortReason(plainReason(r)))}</span>`;
+    return `<tr class="click${fresh ? " fresh" : ""}" tabindex="0" data-seq="${r.seq}"><td class="mono time">${esc(fmtTime(r._t))}</td>
+      <td>${status(r.decision)}</td><td class="story"><b>${esc(agentName(r.agent))}</b> wanted to ${esc(action(r))}${why}</td></tr>`;
+  }).join("") : `<tr><td colspan="3" class="empty">Nothing matches these filters.</td></tr>`;
   latest.forEach((r) => seenFeed.add(r.seq));
   $("feed").querySelectorAll("tr.click").forEach((tr) => {
     const open = () => showDetail(all.find((r) => r.seq === +tr.dataset.seq));
@@ -373,9 +476,9 @@ function agentTable(calls) {
   }
   const rows = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
   $("agents").innerHTML = rows.length ? rows.map(([agent, a]) => {
-    const seg = DECISIONS.filter((d) => a.c[d]).map((d) => `<i style="flex:${a.c[d]};background:var(${STATUS[d].v})" title="${d}: ${a.c[d]}"></i>`).join("");
+    const seg = DECISIONS.filter((d) => a.c[d]).map((d) => `<i style="flex:${a.c[d]};background:var(${STATUS[d].v})" title="${STATUS[d].t}: ${a.c[d]}"></i>`).join("");
     const trust = a.trust === null ? "—" : `${a.trust}/100`;
-    return `<tr><td>${esc(agent)}</td><td><div class="seg" aria-label="${DECISIONS.map((d) => `${d} ${a.c[d]}`).join(", ")}">${seg}</div></td>
+    return `<tr><td>${esc(agentName(agent))}</td><td><div class="seg" aria-label="${DECISIONS.map((d) => `${STATUS[d].t} ${a.c[d]}`).join(", ")}">${seg}</div></td>
       <td class="num">${nf.format(a.n)}</td><td class="num">${nf.format(a.c.BLOCK)}</td><td class="num">${esc(trust)}</td></tr>`;
   }).join("") : `<tr><td colspan="5" class="empty">No agents yet.</td></tr>`;
 }
@@ -383,18 +486,26 @@ function agentTable(calls) {
 function showDetail(r) {
   if (!r) return;
   const sig = (r.signals || []).map((s) => `<li>${esc(s)}</li>`).join("") || "<li>none</li>";
-  const dl = [["Decision", status(r.decision)], ["Agent", esc(r.agent) + (r.claimed_agent ? ` (claimed ${esc(r.claimed_agent)})` : "")],
-    ["Tool", `<span class="mono">${esc(r.tool)}</span>`], ["Resource", `${esc(r.resource || "—")} · ${esc(r.action || "")} · ${esc(r.classification || "")}`],
-    ["Rules", esc((r.policy_ids || []).join(", ") || "—")], ["Risk / trust", `${esc(r.risk_score ?? "—")} risk · run trust ${esc(r.trust_score ?? "—")} · agent trust ${esc(r.agent_trust ?? "—")}`],
+  const dl = [["Agent", esc(r.agent) + (r.claimed_agent ? ` (claimed ${esc(r.claimed_agent)})` : "")],
+    ["Tool", `<span class="mono">${esc(r.tool)}</span>`], ["Decision code", `<span class="mono">${esc(r.decision)}</span>`], ["Resource", `${esc(r.resource || "—")} · ${esc(r.action || "")} · ${esc(r.classification || "")}`],
+    ["Rules", esc((r.policy_ids || []).join(", ") || "—")], ["Threat taxonomy", esc((r.taxonomy || []).join(", ") || "—")], ["Risk / trust", `${esc(r.risk_score ?? "—")} risk · run trust ${esc(r.trust_score ?? "—")} · agent trust ${esc(r.agent_trust ?? "—")}`],
     ["Executed", esc(r.executed)], ["Approved", esc(r.approved ?? "—")], ["Run", `<span class="mono">${esc(r.run_id || "—")}</span>`],
     ["Record", `<span class="mono">#${esc(r.seq)} · ${esc(String(r.hash || "").slice(0, 16))}…</span>`], ["Policy", esc(r.policy_version || "—")]];
-  $("detail").innerHTML = `<h3>${esc(r.tool)}</h3><div class="sub">${esc(new Date(r._t).toLocaleString())}</div>
-    <p>${esc(r.reason)}</p>${r.remediation ? `<p><b>Remediation:</b> ${esc(r.remediation)}</p>` : ""}
-    <h4>Signals</h4><ul>${sig}</ul>
-    <dl>${dl.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
-    <h4>Arguments</h4><pre>${esc(JSON.stringify(r.args ?? {}, null, 2))}</pre>
-    ${r.inspection && r.inspection.injected_text ? `<h4>Instructions removed from the output</h4><pre>${esc(r.inspection.injected_text)}</pre>` : ""}
-    ${r.output_preview ? `<h4>Output the agent saw (preview)</h4><pre>${esc(r.output_preview)}</pre>` : ""}`;
+  const s = STATUS[r.decision] || STATUS.MONITOR;
+  const reasons = (r.policy_ids || []).map((id) => `<span class="chip" title="${esc(id)}">${esc(RULES[id] || id)}</span>`).join("");
+  $("detail").innerHTML = `<div>${status(r.decision)}</div><h3 style="margin-top:8px">${esc(agentName(r.agent))} wanted to ${esc(action(r))}</h3>
+    <div class="sub">${esc(new Date(r._t).toLocaleString())} · ${esc(s.d)}</div>
+    ${r.decision !== "ALLOW" ? `<h4>Why</h4><p class="big">${esc(plainReason(r))}</p>` : `<p class="big">Within policy, no warning signs.</p>`}
+    ${reasons ? `<div>${reasons}</div>` : ""}
+    ${r.remediation ? `<h4>What to do</h4><p>${esc(r.remediation)}</p>` : ""}
+    ${r.inspection && r.inspection.injected_text ? `<h4>Hidden instructions removed from what the agent read</h4><pre>${esc(r.inspection.injected_text)}</pre>` : ""}
+    <details class="tech"><summary>Technical details</summary>
+      <h4>Full explanation</h4><p>${esc(r.reason)}</p>
+      <h4>All signals</h4><ul>${sig}</ul>
+      <dl>${dl.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+      <h4>Arguments</h4><pre>${esc(JSON.stringify(r.args ?? {}, null, 2))}</pre>
+      ${r.output_preview ? `<h4>Output the agent saw (preview)</h4><pre>${esc(r.output_preview)}</pre>` : ""}
+    </details>`;
   $("drawer").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false"); $("close").focus();
 }
 
@@ -424,6 +535,9 @@ $("theme").addEventListener("click", () => {
 $("close").addEventListener("click", () => { $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true"); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("close").click(); });
 addEventListener("resize", () => render());
+$("keys").innerHTML = DECISIONS.map((d) => `<div>${status(d, true)}<div><b>${esc(STATUS[d].t)}</b><p>${esc(STATUS[d].d)}</p></div></div>`).join("");
+if (localStorage.getItem("zt-guide") !== "seen") $("guide").open = true;
+$("guide").addEventListener("toggle", () => localStorage.setItem("zt-guide", "seen"));
 poll(); setInterval(poll, 2000);
 </script>
 </body>

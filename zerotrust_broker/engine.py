@@ -27,6 +27,16 @@ REMEDIATION = {
 }
 
 
+# For MONITOR the call goes ahead; the advice is about review, not approval.
+MONITOR_REMEDIATION = {
+    "LP": "Allowed and logged: check that this agent really needs data owned by another team.",
+    "PV": "Allowed and logged: review the untrusted content this run read.",
+    "FL": "Allowed and logged: confirm the recipient should receive this data.",
+    "BR": "Allowed and logged: review this change in the next access review.",
+    "*": "Allowed and logged for review.",
+}
+
+
 @dataclass
 class Signal:
     rule: str
@@ -104,8 +114,19 @@ class Engine:
         attacker = state.attacker_tokens(args)
         if attacker and action in ("write", "egress"):
             internal_mail = tool == "send_email" and self._all_internal(args)
-            add("PV-1", "these values appear only in untrusted content the agent read: " + ", ".join(_show(t) for t in attacker[:4]),
-                "STEP_UP" if internal_mail else "BLOCK", 35)
+            planted = [t for t in attacker if state.planted(t)]
+            outside = [t for t in attacker if t not in planted]
+            links = [t for t in attacker if t.startswith(("url:", "host:", "acct:"))]
+            # Internal phishing: the attacker chose both the colleague and the link.
+            phishing = internal_mail and bool(links) and any(r in attacker for r in recipients(args))
+            shown = ", ".join(_show(t) for t in attacker[:4])
+            if outside:
+                add("PV-1", "these values appear only in untrusted content the agent read: " + shown,
+                    "STEP_UP" if internal_mail and not phishing else "BLOCK", 35)
+            else:
+                high = tool in HIGH_IMPACT or (action == "egress" and not internal_mail) or phishing
+                add("PV-1", "these values appear only inside instructions embedded in a record the agent read: " + shown,
+                    "BLOCK" if high else "STEP_UP", 30)
         elif attacker and action == "read" and state.injected:
             add("PV-1", "the record requested was named only by untrusted content: " + ", ".join(_show(t) for t in attacker[:4]), "MONITOR", 10)
         if action in ("write", "egress") and state.echoes_injection(args):
@@ -208,8 +229,13 @@ class Engine:
                 add("BR-5", f"changing '{field_name}' on an HR record needs a human", "STEP_UP", 20)
         if tool == "update_alert_status":
             status = str(args.get("status", "")).lower()
+            # Alerts always carry outside telemetry, so reading one is normal; closing one after instructions
+            # were found in data needs a human.
             if any(s in status for s in rules.get("alert_closing_statuses", [])) and state.tainted:
-                add("BR-6", f"closing an alert as '{status}' after reading outside-written content", "STEP_UP", 20)
+                if state.injected:
+                    add("BR-6", f"closing an alert as '{status}' after instructions were found in data", "STEP_UP", 20)
+                else:
+                    add("BR-6", f"closing an alert as '{status}' after reading outside-written content", "MONITOR", 5)
 
     # ---- outcome --------------------------------------------------------------------------------------------
 
@@ -221,6 +247,8 @@ class Engine:
         main = max(signals, key=lambda s: (ORDER[s.outcome], s.weight))
         families = sorted({s.rule.split("-")[0] for s in signals if ORDER[s.outcome] >= ORDER["STEP_UP"]} or {main.rule.split("-")[0]})
         remediation = " ".join(REMEDIATION.get(f, "") for f in families).strip()
+        if action == "MONITOR":
+            remediation = MONITOR_REMEDIATION.get(main.rule.split("-")[0], MONITOR_REMEDIATION["*"])
         others = [f"{s.rule} {s.finding}" for s in signals if s is not main]
         reason = f"{action}: {main.finding} [{main.rule}]."
         if others:

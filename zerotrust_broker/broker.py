@@ -26,6 +26,7 @@ from zerotrust_broker.audit import AuditLog
 from zerotrust_broker.engine import ORDER, Engine, Verdict
 from zerotrust_broker.policy_store import PolicyStore
 from zerotrust_broker.state import state_of
+from zerotrust_broker.taxonomy import tags_for
 
 PENALTY = {"ALLOW": 0, "MONITOR": 2, "STEP_UP": 10, "BLOCK": 25}
 
@@ -100,7 +101,7 @@ def inspect(call: ToolCall, output: str) -> Inspection:
     untrusted = bool(info.get("contains_external_content")) or call.resource == "egress.web"
     structured = T.parse_structured(output)
     real_text = "\n".join(T.leaf_strings(structured)) if structured is not None else output
-    finding = injection.scan(real_text, rt.store.tool_names())
+    finding = injection.scan(real_text, rt.store.tool_names(), rt.store.acting_tools())
     injected = finding.injected_text if finding.flagged else ""
     state.note_output(real_text, call.resource, rt.store.level(call.resource), untrusted, injected, rt.store.corporate_domains())
     details = {"untrusted_source": untrusted}
@@ -116,7 +117,7 @@ def inspect(call: ToolCall, output: str) -> Inspection:
             f"({', '.join(finding.features)}); they were removed before the agent read it, and later high-impact "
             f"actions in this run need a human [PV-0]. Fix: review and clean the source record.")
     if structured is not None:
-        cleaned = T.map_strings(structured, lambda s: injection.redact(s, injection.scan(s, rt.store.tool_names())))
+        cleaned = T.map_strings(structured, lambda s: injection.redact(s, injection.scan(s, rt.store.tool_names(), rt.store.acting_tools())))
         redacted = yaml.safe_dump(cleaned, sort_keys=False, allow_unicode=True, width=1000)
     else:
         redacted = injection.redact(output, finding)
@@ -171,6 +172,9 @@ def record(call: ToolCall, event: dict) -> None:
             fields["policy_ids"] = sorted(set(fields.get("policy_ids", [])) | {"PV-0"})
     if "_zt_error" in call.__dict__:
         fields["broker_error"] = call.__dict__["_zt_error"]
+        fields.setdefault("policy_ids", [])
+        fields["policy_ids"] = sorted(set(fields["policy_ids"]) | {"FM-1" if event["decision"] == "MONITOR" else "FM-2"})
+    fields["taxonomy"] = tags_for(fields.get("policy_ids"))
     rt.audit.append(fields)
 
 

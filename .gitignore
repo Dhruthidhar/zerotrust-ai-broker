@@ -13,3 +13,9 @@ dist/
 audit/
 .zt-keys/
 *.jsonl.head.tmp
+
+# classifier training (environment, data, checkpoints)
+training/.venv/
+training/data/
+training/model/
+training/wheels/

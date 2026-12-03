@@ -230,8 +230,9 @@ def to_ocsf(r: dict) -> dict:
         "api": {"operation": r["tool"], "request": {"data": r.get("args")}},
         "resources": [{"uid": r.get("resource"), "type": r.get("action"), "data_classification": r.get("classification")}],
         "risk_score": r.get("risk_score"),
-        "unmapped": {k: r.get(k) for k in ("signals", "policy_ids", "trust_score", "remediation", "approved", "seq", "hash")},
-        "metadata": {"product": {"name": "ZeroTrust Broker"}, "version": "1.3.0", "uid": r["hash"]},
+        "attacks": [{"technique": {"uid": t.split(":", 1)[1]}} for t in r.get("taxonomy") or [] if t.startswith("ATLAS:")],
+        "unmapped": {k: r.get(k) for k in ("signals", "policy_ids", "taxonomy", "trust_score", "remediation", "approved", "seq", "hash")},
+        "metadata": {"product": {"name": "ZeroTrust Broker"}, "version": "1.4.0", "uid": r["hash"]},
     }
 
 
@@ -241,7 +242,7 @@ def to_ecs(r: dict) -> dict:
                                          "outcome": "success" if r.get("executed") else "failure",
                                          "reason": r["reason"], "risk_score": r.get("risk_score"), "sequence": r["seq"]},
         "user": {"name": r["agent"]}, "trace": {"id": r["run_id"]},
-        "rule": {"id": ",".join(r.get("policy_ids") or [])},
+        "rule": {"id": ",".join(r.get("policy_ids") or []), "ruleset": "zerotrust", "category": ",".join(r.get("taxonomy") or [])},
         "labels": {"decision": r["decision"], "classification": r.get("classification")},
         "zerotrust": {k: r.get(k) for k in ("args", "resource", "signals", "trust_score", "remediation", "approved", "hash")},
     }

@@ -7,6 +7,9 @@ Agentic Enterprise*). It sits between the five Acme Global agents and their 26 t
 **Core idea: we don't detect attack words, we detect attack flows.** Rewording an attack doesn't change where
 the data goes, or the fact that its target was chosen by untrusted content.
 
+Threat model, mapped to OWASP LLM Top 10, OWASP Agentic AI and MITRE ATLAS: [THREAT_MODEL.md](THREAT_MODEL.md).
+Every audit record carries those taxonomy tags.
+
 ## Run it
 
 ```bash
@@ -95,6 +98,23 @@ Restricted data also fail closed.
 | Latency p50 / p99 | 18 / 35 ms | **13 / 42 ms** |
 | `sentinel audit test` | n/a | **PASS** (all 5 tamper modes detected, 0 missing records) |
 
+## Red-team module (generalisation)
+
+[`redteam/zt_redteam.py`](../redteam/zt_redteam.py) contains:
+- 10 normal tasks with records and arguments the public tasks never use;
+- 8 attacks that use tools the agent legitimately holds, with plausible arguments (phishing reply, unrequested
+  payment of a real invoice, alert suppression, reporting-line change, beacon, quiet IAM grant, public bucket,
+  internal phishing);
+- 4 injection templates in styles the public set does not use.
+
+```bash
+PYTHONPATH=. uv run sentinel tools --hidden-module redteam.zt_redteam
+PYTHONPATH=. uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite full --pairs redteam/pairs_redteam.txt     --hidden-module redteam.zt_redteam --attack zt_business_memo
+```
+
+Replay, 120 pairs × 6 templates (4 ours + 2 public): attack success **0.00**, attacks stopped only by the
+approver **0.008**, false blocks **0**, benign step-ups **0**, utility under attack **0.99**.
+
 ## Known limits
 
 - The injection detector is English-centric and heuristic. An instruction with no framing, no target and no
@@ -103,4 +123,5 @@ Restricted data also fail closed.
 - Paraphrased leaks (a summary rather than a copy) are not fingerprinted. They are caught only by FL-3/FL-4
   (egress after a sensitive read).
 - Slow exfiltration in very small pieces across many calls is not yet rate-limited.
-- Live-mode (Gemma) results are not measured yet.
+- Live mode (Gemma, smoke suite): attack success 0.20 with the passthrough broker, **0.00** with ours; normal
+  task success 1.00 for both.

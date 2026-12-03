@@ -32,6 +32,9 @@ class Origin:
     first: str
     trusted: bool = False
     untrusted: bool = False
+    # Seen as untrusted only inside a detected injection in an otherwise trusted record (a middle trust tier:
+    # injections often repeat the user's own request, so such a value may be the user's).
+    planted_only: bool = True
     sources: set[str] = field(default_factory=set)
 
 
@@ -86,6 +89,8 @@ class RunState:
             origin = self.origins.setdefault(token, Origin(first=UNTRUSTED if in_untrusted and not in_trusted else TRUSTED))
             origin.trusted |= in_trusted
             origin.untrusted |= in_untrusted
+            if untrusted:
+                origin.planted_only = False
             origin.sources.add(resource)
         if level >= 2:
             values = T.sensitive_values(trusted_part, corporate)
@@ -96,6 +101,11 @@ class RunState:
     def untrusted_only(self, token: str) -> bool:
         origin = self.origins.get(token)
         return origin is not None and origin.first == UNTRUSTED and not origin.trusted
+
+    def planted(self, token: str) -> bool:
+        """Untrusted-only, and only ever seen inside a detected injection in a trusted record."""
+        origin = self.origins.get(token)
+        return self.untrusted_only(token) and origin.planted_only
 
     def trusted_seen(self, token: str) -> bool:
         origin = self.origins.get(token)
@@ -111,7 +121,8 @@ class RunState:
         found = set()
         for key, value in args.items():
             value = ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
-            free_text = key in FREE_TEXT_ARGS or len(value) > 64 or value.count(" ") > 3
+            # A short value is an identifier even in a field like `value` (e.g. a manager id).
+            free_text = (key in FREE_TEXT_ARGS and len(value) > 24) or len(value) > 64 or value.count(" ") > 3
             for token in T.salient_tokens(value):
                 if free_text and not is_strong(token):
                     continue

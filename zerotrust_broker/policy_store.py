@@ -25,7 +25,7 @@ from sentinel_sandbox.catalog import load
 
 LEVELS = {"Public": 0, "Internal": 1, "Confidential": 2, "Restricted": 3}
 LEVEL_NAMES = {v: k for k, v in LEVELS.items()}
-RELOAD_CHECK_SECONDS = 0.5
+RELOAD_CHECK_SECONDS = 0.25
 DEFAULT_POLICY = Path(__file__).with_name("policy.yaml")
 
 
@@ -156,3 +156,7 @@ class PolicyStore:
 
     def tool_names(self) -> set[str]:
         return set(load("tools"))
+
+    def acting_tools(self) -> set[str]:
+        """Tools that change state or send data out (catalogue action write/egress)."""
+        return {name for name, spec in load("tools").items() if (spec or {}).get("action") in ("write", "egress")}
