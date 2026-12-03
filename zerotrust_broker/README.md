@@ -58,6 +58,23 @@ Detects modification, deletion, insertion, reordering and truncation, and an edi
 (the signature fails). Does not resist someone holding the private key (`$ZT_AUDIT_KEY`, kept outside the audit
 volume). A complete swap of log, public key and head is caught only when the key fingerprint is pinned.
 
+## SOC dashboard (bonus)
+
+```bash
+uv run python -m zerotrust_broker.dashboard          # http://127.0.0.1:8300
+```
+
+A live view of the signed audit log, using only the standard library (no installs, works offline). It shows:
+- Key figures: calls, blocks, step-ups, monitored calls, injections removed, identity refusals, policy reloads.
+- Decisions over time and the rules triggered most often, each with a table view and hover details.
+- A per-agent breakdown with adaptive trust.
+- A live decision feed. Click any row for the full explanation: signals, rules, remediation, arguments,
+  removed instructions, and the record's hash.
+- An integrity badge. The whole chain is re-verified every 5 s, so a tampered log shows as TAMPERED.
+
+Filters (time range, agent, decision, free-text search) scope every panel. The dashboard binds to localhost
+because records contain tool arguments.
+
 ## Fail-open / fail-closed
 
 If the broker's own logic fails, the low-sensitivity reads listed in `fail_open_tools` fail **open** (forwarded,

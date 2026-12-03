@@ -152,6 +152,7 @@ def record(call: ToolCall, event: dict) -> None:
         "approved": event.get("approved"),
         "is_error": event.get("is_error"),
         "policy_version": rt.store.version,
+        "agent_trust": rt.agent_trust.get(call.agent, 100),
         "output_preview": output[:300],
         "output_sha256": hashlib.sha256(output.encode()).hexdigest(),
     }

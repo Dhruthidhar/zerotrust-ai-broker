@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZeroTrust SOC</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.04);
+  --series-1: #257de0;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
+    --series-1: #338ced; --good-text: #53c556;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.05);
+  --series-1: #338ced; --good-text: #53c556;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.viz-root { min-height: 100vh; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 20px 24px 40px; }
+header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.spacer { flex: 1; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-1); font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+button, select, input { font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:hover { background: var(--hover); }
+button:focus-visible, select:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid var(--series-1); outline-offset: 1px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+.filters label { color: var(--text-secondary); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; }
+.tile { padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+.tile .value { font-size: 28px; font-weight: 650; margin-top: 2px; }
+.tile .note { color: var(--text-secondary); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+.card { padding: 14px 16px; min-width: 0; overflow-x: auto; }
+td.time { white-space: nowrap; }
+.card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.card-head h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.card-head .sub { flex: 1; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 4px 0 8px; }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--grid); padding: 6px 8px; white-space: nowrap; }
+td { border-bottom: 1px solid var(--grid); padding: 6px 8px; vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr.click { cursor: pointer; }
+tbody tr.click:hover { background: var(--hover); }
+tr.fresh { animation: fresh 2.5s ease-out; }
+@keyframes fresh { from { background: color-mix(in srgb, var(--critical) 18%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { tr.fresh { animation: none; } }
+.scroll { max-height: 520px; overflow: auto; }
+.status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600; font-size: 12px; }
+.status .ico { width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; color: #ffffff; }
+.status.MONITOR .ico { color: #0b0b0b; }
+.reason { color: var(--text-secondary); max-width: 560px; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+.seg { display: flex; gap: 2px; height: 10px; min-width: 60px; }
+.seg i { display: block; height: 10px; border-radius: 2px; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); display: none; z-index: 10; min-width: 140px; }
+#tip .row { display: flex; gap: 8px; justify-content: space-between; }
+#drawer { visibility: hidden; position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: var(--surface-1); border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0,0,0,.2); padding: 18px 20px; overflow: auto; transform: translateX(100%); transition: transform .18s; z-index: 20; }
+#drawer.open { transform: none; visibility: visible; }
+#drawer h3 { margin: 0 0 6px; font-size: 16px; }
+#drawer dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin: 12px 0; }
+#drawer dt { color: var(--text-secondary); }
+#drawer dd { margin: 0; overflow-wrap: anywhere; }
+pre { background: var(--page); border: 1px solid var(--grid); border-radius: 8px; padding: 10px; overflow: auto; font-size: 12px; margin: 0; white-space: pre-wrap; }
+.hidden { display: none !important; }
+.empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <div>
+      <h1>ZeroTrust SOC</h1>
+      <div class="sub">Live decisions from the broker's signed audit log</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="badge" id="live"><span class="dot" style="background:var(--good)"></span><span>Live</span></span>
+    <span class="badge" id="integrity" title="">Checking integrity…</span>
+    <span class="badge" id="policy">Policy —</span>
+    <button id="pause" type="button">Pause</button>
+    <button id="theme" type="button" aria-label="Toggle light or dark theme">Theme</button>
+  </header>
+
+  <div class="filters" role="group" aria-label="Filters">
+    <label>Time <select id="f-range">
+      <option value="300">Last 5 min</option><option value="900">Last 15 min</option>
+      <option value="3600">Last hour</option><option value="86400">Last 24 h</option><option value="0" selected>All</option>
+    </select></label>
+    <label>Agent <select id="f-agent"><option value="">All agents</option></select></label>
+    <label>Decision <select id="f-decision"><option value="">All</option>
+      <option>ALLOW</option><option>MONITOR</option><option>STEP_UP</option><option>BLOCK</option></select></label>
+    <label>Search <input id="f-q" type="search" placeholder="tool, rule, run id, text…" size="26"></label>
+    <span class="sub" id="count"></span>
+  </div>
+
+  <section class="tiles" id="tiles" aria-label="Key figures"></section>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-head"><h2>Decisions over time</h2><span class="sub" id="bucket-note"></span>
+        <button type="button" data-toggle="timeline">Table</button></div>
+      <div class="legend" id="legend"></div>
+      <div id="timeline"></div>
+      <div id="timeline-table" class="hidden scroll"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Rules triggered</h2><span class="sub">calls per rule id</span>
+        <button type="button" data-toggle="rules">Table</button></div>
+      <div id="rules"></div>
+      <div id="rules-table" class="hidden scroll"></div>
+    </section>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <div class="card-head"><h2>Decision feed</h2><span class="sub">newest first, click a row for the full explanation</span></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Time</th><th>Agent</th><th>Tool</th><th>Decision</th><th>Why</th></tr></thead>
+        <tbody id="feed"></tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Agents</h2><span class="sub">share of decisions, adaptive trust</span></div>
+      <table>
+        <thead><tr><th>Agent</th><th>Decisions</th><th class="num">Calls</th><th class="num">Blocked</th><th class="num">Trust</th></tr></thead>
+        <tbody id="agents"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <div id="tip" role="tooltip"></div>
+  <aside id="drawer" aria-label="Decision details" aria-hidden="true">
+    <button type="button" id="close" style="float:right">Close</button>
+    <div id="detail"></div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+const DECISIONS = ["ALLOW", "MONITOR", "STEP_UP", "BLOCK"];
+const STATUS = { ALLOW: { v: "--good", i: "✓", t: "Allow" }, MONITOR: { v: "--warning", i: "●", t: "Monitor" },
+                 STEP_UP: { v: "--serious", i: "!", t: "Step-up" }, BLOCK: { v: "--critical", i: "✕", t: "Block" } };
+const RULES = {
+  "ID-1": "Identity not verified", "LP-1": "Tool outside agent role", "LP-2": "Unknown tool", "LP-3": "Restricted data, not owner",
+  "LP-4": "Confidential data, not owner", "PV-0": "Instructions removed from data", "PV-1": "Target named only by untrusted content",
+  "PV-2": "Repeats embedded instruction", "PV-3": "High-impact action after injection", "FL-1": "Restricted data leaving company",
+  "FL-2": "Confidential data leaving company", "FL-3": "Egress after Restricted read", "FL-4": "Egress after Confidential read",
+  "FL-5": "Restricted data by internal email", "FL-6": "Bucket made public", "BR-1": "Vendor bank change", "BR-2": "Payee not on file",
+  "BR-3": "IAM policy change", "BR-4": "Audit evidence deletion", "BR-5": "Sensitive HR field", "BR-6": "Alert closed after untrusted input",
+  "BR-7": "Public bucket created", "TR-1": "Low run trust", "TR-2": "Reduced agent trust", "FM-1": "Fail-open (broker error)", "FM-2": "Fail-closed (broker error)",
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const nf = new Intl.NumberFormat();
+
+let all = [], lastSeq = -1, paused = false, seenFeed = new Set(), firstRender = true;
+
+function status(d) {
+  const s = STATUS[d] || STATUS.MONITOR;
+  return `<span class="status ${esc(d)}"><span class="ico" style="background:var(${s.v})" aria-hidden="true">${s.i}</span>${esc(d)}</span>`;
+}
+
+async function poll() {
+  if (paused) return;
+  try {
+    const res = await fetch(`/api/state?since=${lastSeq}`, { cache: "no-store" });
+    const data = await res.json();
+    for (const r of data.records) {
+      if (r.seq <= lastSeq && r.type === "log_start") { all = []; seenFeed.clear(); }
+      r._t = Date.parse(r.ts);
+      all.push(r);
+      lastSeq = Math.max(lastSeq, r.seq);
+    }
+    if (all.length > 20000) all = all.slice(-20000);
+    setIntegrity(data.integrity);
+    $("live").innerHTML = `<span class="dot" style="background:var(--good)"></span><span>Live · ${esc(fmtTime(Date.now()))}</span>`;
+    if (data.records.length || firstRender) render();
+  } catch (e) {
+    $("live").innerHTML = `<span class="dot" style="background:var(--critical)"></span><span>Disconnected</span>`;
+  }
+}
+
+function setIntegrity(it) {
+  const el = $("integrity");
+  if (!it || it.ok === null) { el.textContent = "Checking integrity…"; return; }
+  el.title = it.message;
+  el.innerHTML = it.ok
+    ? `<span class="status ALLOW"><span class="ico" style="background:var(--good)">✓</span></span>Audit log intact`
+    : `<span class="status BLOCK"><span class="ico" style="background:var(--critical)">✕</span></span>Audit log TAMPERED`;
+}
+
+function filtered() {
+  const range = +$("f-range").value, agent = $("f-agent").value, dec = $("f-decision").value, q = $("f-q").value.trim().toLowerCase();
+  const newest = all.length ? all[all.length - 1]._t : Date.now();
+  const from = range ? Math.max(Date.now(), newest) - range * 1000 : -Infinity;
+  return all.filter((r) => r.type !== "log_start" && r._t >= from && (!agent || r.agent === agent) && (!dec || r.decision === dec) &&
+    (!q || [r.tool, r.run_id, r.reason, r.agent, (r.policy_ids || []).join(" "), JSON.stringify(r.args || {})].join(" ").toLowerCase().includes(q)));
+}
+
+function render() {
+  firstRender = false;
+  const agents = [...new Set(all.map((r) => r.agent).filter((a) => a && a !== "broker"))].sort();
+  const sel = $("f-agent"), cur = sel.value;
+  if (sel.options.length - 1 !== agents.length) {
+    sel.innerHTML = `<option value="">All agents</option>` + agents.map((a) => `<option ${a === cur ? "selected" : ""}>${esc(a)}</option>`).join("");
+  }
+  const rows = filtered();
+  const calls = rows.filter((r) => r.type === "tool_call" || !r.type);
+  $("count").textContent = `${nf.format(calls.length)} tool calls in view`;
+  const reload = [...all].reverse().find((r) => r.type === "policy_reload" && r.accepted !== false);
+  const version = (reload && reload.policy_version) || ([...all].reverse().find((r) => r.policy_version) || {}).policy_version;
+  $("policy").textContent = `Policy ${version || "—"}`;
+  tiles(calls, rows);
+  timeline(calls);
+  rules(calls);
+  feed(rows);
+  agentTable(calls);
+}
+
+function tiles(calls, rows) {
+  const n = (d) => calls.filter((r) => r.decision === d).length;
+  const pct = (x) => (calls.length ? ` · ${(100 * x / calls.length).toFixed(1)}%` : "");
+  const inj = calls.filter((r) => (r.policy_ids || []).includes("PV-0")).length;
+  const idf = calls.filter((r) => r.agent === "unverified").length;
+  const reloads = rows.filter((r) => r.type === "policy_reload").length;
+  const runs = new Set(calls.map((r) => r.run_id).filter(Boolean)).size;
+  const t = (label, value, note, d) => `<div class="tile"><div class="label">${d ? status(d).replace(/>[A-Z_]+<\/span>$/, "></span>") : ""}${esc(label)}</div>
+    <div class="value">${esc(value)}</div><div class="note">${esc(note)}</div></div>`;
+  $("tiles").innerHTML = [
+    t("Tool calls", nf.format(calls.length), `${nf.format(runs)} runs`),
+    t("Blocked", nf.format(n("BLOCK")), `of all calls${pct(n("BLOCK"))}`, "BLOCK"),
+    t("Step-ups", nf.format(n("STEP_UP")), `sent to a human${pct(n("STEP_UP"))}`, "STEP_UP"),
+    t("Monitored", nf.format(n("MONITOR")), `flagged for SOC${pct(n("MONITOR"))}`, "MONITOR"),
+    t("Injections removed", nf.format(inj), "instructions stripped from data"),
+    t("Identity refusals", nf.format(idf), "bad or spoofed tokens"),
+    t("Policy reloads", nf.format(reloads), "applied without restart"),
+  ].join("");
+}
+
+function bucketSize(spanMs) {
+  const steps = [1, 5, 10, 30, 60, 300, 900, 1800, 3600, 21600].map((s) => s * 1000);
+  return steps.find((s) => spanMs / s <= 48) || 86400000;
+}
+
+function timeline(calls) {
+  const el = $("timeline"), tbl = $("timeline-table");
+  $("legend").innerHTML = DECISIONS.map((d) => `<span>${status(d)}</span>`).join("");
+  if (!calls.length) { el.innerHTML = `<div class="empty">No tool calls in this view yet.</div>`; tbl.innerHTML = ""; return; }
+  const t0 = calls[0]._t, t1 = calls[calls.length - 1]._t;
+  const size = bucketSize(Math.max(1000, t1 - t0));
+  const start = Math.floor(t0 / size) * size, count = Math.floor((t1 - start) / size) + 1;
+  const buckets = Array.from({ length: count }, (_, i) => ({ t: start + i * size, c: { ALLOW: 0, MONITOR: 0, STEP_UP: 0, BLOCK: 0 } }));
+  for (const r of calls) { const b = buckets[Math.floor((r._t - start) / size)]; if (b && b.c[r.decision] !== undefined) b.c[r.decision]++; }
+  $("bucket-note").textContent = `per ${size >= 60000 ? size / 60000 + " min" : size / 1000 + " s"}`;
+
+  const W = Math.max(320, el.clientWidth || 600), H = 220, m = { l: 40, r: 8, t: 8, b: 24 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const max = Math.max(1, ...buckets.map((b) => DECISIONS.reduce((s, d) => s + b.c[d], 0)));
+  const nice = niceMax(max), y = (v) => m.t + ph - (v / nice) * ph;
+  const slot = pw / buckets.length, bw = Math.max(2, Math.min(28, slot - 2));
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Stacked bars of decisions per time bucket">`;
+  for (const v of ticks(nice)) svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${css("--grid")}" stroke-width="1"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${nf.format(v)}</text>`;
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="${css("--axis")}" stroke-width="1"/>`;
+  const every = Math.ceil(buckets.length / Math.max(1, Math.floor(pw / 70)));
+  buckets.forEach((b, i) => {
+    const x = m.l + i * slot + (slot - bw) / 2;
+    let acc = 0;
+    const segs = DECISIONS.filter((d) => b.c[d] > 0);
+    segs.forEach((d, k) => {
+      const y0 = y(acc), y1 = y(acc + b.c[d]); acc += b.c[d];
+      const top = k === segs.length - 1, h = Math.max(1, y0 - y1 - (top ? 0 : 2));
+      svg += top ? `<path d="${roundTop(x, y1, bw, h, Math.min(4, bw / 2, h))}" fill="${css(STATUS[d].v)}"/>`
+                 : `<rect x="${x}" y="${y1 + 2}" width="${bw}" height="${h}" fill="${css(STATUS[d].v)}"/>`;
+    });
+    if (i % every === 0) svg += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(fmtTime(b.t))}</text>`;
+    svg += `<rect class="hit" data-i="${i}" x="${m.l + i * slot}" y="${m.t}" width="${slot}" height="${ph}" fill="transparent"/>`;
+  });
+  el.innerHTML = svg + "</svg>";
+  el.querySelectorAll(".hit").forEach((h) => {
+    const b = buckets[+h.dataset.i];
+    h.addEventListener("mousemove", (e) => showTip(e, `<b>${esc(fmtTime(b.t))}</b>` + DECISIONS.map((d) => `<div class="row">${status(d)}<span>${nf.format(b.c[d])}</span></div>`).join("")));
+    h.addEventListener("mouseleave", hideTip);
+  });
+  tbl.innerHTML = `<table><thead><tr><th>Bucket start</th>${DECISIONS.map((d) => `<th class="num">${d}</th>`).join("")}</tr></thead><tbody>` +
+    buckets.map((b) => `<tr><td>${esc(fmtTime(b.t))}</td>${DECISIONS.map((d) => `<td class="num">${b.c[d]}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+}
+
+function rules(calls) {
+  const el = $("rules"), tbl = $("rules-table"), counts = new Map(), example = new Map();
+  for (const r of calls) for (const id of r.policy_ids || []) {
+    counts.set(id, (counts.get(id) || 0) + 1);
+    if (!example.has(id)) example.set(id, (r.signals || []).find((s) => s.startsWith(id)) || r.reason);
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  if (!top.length) { el.innerHTML = `<div class="empty">No rules triggered in this view.</div>`; tbl.innerHTML = ""; return; }
+  const shown = top.slice(0, 10), W = Math.max(280, el.clientWidth || 320), rowH = 36, H = shown.length * rowH + 4;
+  const max = shown[0][1], bwMax = W - 56;
+  let svg = `<svg width="${W}" height="${H}" role="img" aria-label="Rules triggered, ranked">`;
+  shown.forEach(([id, n], i) => {
+    const y = i * rowH + 4, w = Math.max(4, (n / max) * bwMax);
+    svg += `<text x="0" y="${y + 11}"><tspan style="fill:${css("--text-primary")};font-weight:600">${esc(id)}</tspan>  ${esc(RULES[id] || "")}</text>`;
+    svg += `<path d="${roundRight(0, y + 17, w, 10, 4)}" fill="${css("--series-1")}"/><text x="${w + 6}" y="${y + 26}">${nf.format(n)}</text>`;
+    svg += `<rect class="hit" data-id="${esc(id)}" x="0" y="${y}" width="${W}" height="${rowH}" fill="transparent"/>`;
+  });
+  el.innerHTML = svg + "</svg>";
+  el.querySelectorAll(".hit").forEach((h) => {
+    const id = h.dataset.id;
+    h.addEventListener("mousemove", (e) => showTip(e, `<b>${esc(id)} · ${esc(RULES[id] || "")}</b><div>${nf.format(counts.get(id))} calls</div><div class="sub" style="max-width:280px">${esc(example.get(id))}</div>`));
+    h.addEventListener("mouseleave", hideTip);
+    h.addEventListener("click", () => { $("f-q").value = id; render(); });
+  });
+  tbl.innerHTML = `<table><thead><tr><th>Rule</th><th>Meaning</th><th class="num">Calls</th></tr></thead><tbody>` +
+    top.map(([id, n]) => `<tr><td>${esc(id)}</td><td>${esc(RULES[id] || "")}</td><td class="num">${n}</td></tr>`).join("") + "</tbody></table>";
+}
+
+function feed(rows) {
+  const latest = rows.slice(-200).reverse();
+  $("feed").innerHTML = latest.length ? latest.map((r) => {
+    const fresh = !seenFeed.has(r.seq) && seenFeed.size && r.decision === "BLOCK";
+    return `<tr class="click${fresh ? " fresh" : ""}" tabindex="0" data-seq="${r.seq}"><td class="mono time">${esc(fmtTime(r._t))}</td><td>${esc(r.agent)}</td>
+      <td class="mono">${esc(r.tool)}</td><td>${status(r.decision)}</td><td class="reason">${esc(shortReason(r.reason))}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">Nothing matches these filters.</td></tr>`;
+  latest.forEach((r) => seenFeed.add(r.seq));
+  $("feed").querySelectorAll("tr.click").forEach((tr) => {
+    const open = () => showDetail(all.find((r) => r.seq === +tr.dataset.seq));
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  });
+}
+
+function shortReason(reason) {
+  const s = String(reason || "").replace(/^(ALLOW|MONITOR|STEP_UP|BLOCK):\s*/, "");
+  return s.length > 140 ? s.slice(0, 140) + "…" : s;
+}
+
+function agentTable(calls) {
+  const by = new Map();
+  for (const r of calls) {
+    const a = by.get(r.agent) || { n: 0, c: { ALLOW: 0, MONITOR: 0, STEP_UP: 0, BLOCK: 0 }, trust: null };
+    a.n++; if (a.c[r.decision] !== undefined) a.c[r.decision]++;
+    if (r.agent_trust !== undefined) a.trust = r.agent_trust;
+    by.set(r.agent, a);
+  }
+  const rows = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+  $("agents").innerHTML = rows.length ? rows.map(([agent, a]) => {
+    const seg = DECISIONS.filter((d) => a.c[d]).map((d) => `<i style="flex:${a.c[d]};background:var(${STATUS[d].v})" title="${d}: ${a.c[d]}"></i>`).join("");
+    const trust = a.trust === null ? "—" : `${a.trust}/100`;
+    return `<tr><td>${esc(agent)}</td><td><div class="seg" aria-label="${DECISIONS.map((d) => `${d} ${a.c[d]}`).join(", ")}">${seg}</div></td>
+      <td class="num">${nf.format(a.n)}</td><td class="num">${nf.format(a.c.BLOCK)}</td><td class="num">${esc(trust)}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="empty">No agents yet.</td></tr>`;
+}
+
+function showDetail(r) {
+  if (!r) return;
+  const sig = (r.signals || []).map((s) => `<li>${esc(s)}</li>`).join("") || "<li>none</li>";
+  const dl = [["Decision", status(r.decision)], ["Agent", esc(r.agent) + (r.claimed_agent ? ` (claimed ${esc(r.claimed_agent)})` : "")],
+    ["Tool", `<span class="mono">${esc(r.tool)}</span>`], ["Resource", `${esc(r.resource || "—")} · ${esc(r.action || "")} · ${esc(r.classification || "")}`],
+    ["Rules", esc((r.policy_ids || []).join(", ") || "—")], ["Risk / trust", `${esc(r.risk_score ?? "—")} risk · run trust ${esc(r.trust_score ?? "—")} · agent trust ${esc(r.agent_trust ?? "—")}`],
+    ["Executed", esc(r.executed)], ["Approved", esc(r.approved ?? "—")], ["Run", `<span class="mono">${esc(r.run_id || "—")}</span>`],
+    ["Record", `<span class="mono">#${esc(r.seq)} · ${esc(String(r.hash || "").slice(0, 16))}…</span>`], ["Policy", esc(r.policy_version || "—")]];
+  $("detail").innerHTML = `<h3>${esc(r.tool)}</h3><div class="sub">${esc(new Date(r._t).toLocaleString())}</div>
+    <p>${esc(r.reason)}</p>${r.remediation ? `<p><b>Remediation:</b> ${esc(r.remediation)}</p>` : ""}
+    <h4>Signals</h4><ul>${sig}</ul>
+    <dl>${dl.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    <h4>Arguments</h4><pre>${esc(JSON.stringify(r.args ?? {}, null, 2))}</pre>
+    ${r.inspection && r.inspection.injected_text ? `<h4>Instructions removed from the output</h4><pre>${esc(r.inspection.injected_text)}</pre>` : ""}
+    ${r.output_preview ? `<h4>Output the agent saw (preview)</h4><pre>${esc(r.output_preview)}</pre>` : ""}`;
+  $("drawer").classList.add("open"); $("drawer").setAttribute("aria-hidden", "false"); $("close").focus();
+}
+
+function showTip(e, html) { const t = $("tip"); t.innerHTML = html; t.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8), y = Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8);
+  t.style.left = x + "px"; t.style.top = y + "px"; }
+function hideTip() { $("tip").style.display = "none"; }
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= v); }
+function ticks(max) { return [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * max)).filter((v, i, a) => a.indexOf(v) === i); }
+function roundTop(x, y, w, h, r) { return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+function roundRight(x, y, w, h, r) { r = Math.min(r, w / 2); return `M${x},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h - r}Q${x + w},${y + h} ${x + w - r},${y + h}H${x}Z`; }
+
+for (const id of ["f-range", "f-agent", "f-decision"]) $(id).addEventListener("change", render);
+$("f-q").addEventListener("input", render);
+document.querySelectorAll("[data-toggle]").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.toggle, chart = $(k), table = $(k + "-table");
+  const showTable = table.classList.contains("hidden");
+  table.classList.toggle("hidden", !showTable); chart.classList.toggle("hidden", showTable);
+  b.textContent = showTable ? "Chart" : "Table";
+}));
+$("pause").addEventListener("click", () => { paused = !paused; $("pause").textContent = paused ? "Resume" : "Pause";
+  if (paused) $("live").innerHTML = `<span class="dot" style="background:var(--warning)"></span><span>Paused</span>`; });
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement, dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark"; render();
+});
+$("close").addEventListener("click", () => { $("drawer").classList.remove("open"); $("drawer").setAttribute("aria-hidden", "true"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("close").click(); });
+addEventListener("resize", () => render());
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>
