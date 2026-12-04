@@ -103,7 +103,9 @@ def inspect(call: ToolCall, output: str) -> Inspection:
     real_text = "\n".join(T.leaf_strings(structured)) if structured is not None else output
     finding = injection.scan(real_text, rt.store.tool_names(), rt.store.acting_tools())
     injected = finding.injected_text if finding.flagged else ""
-    state.note_output(real_text, call.resource, rt.store.level(call.resource), untrusted, injected, rt.store.corporate_domains())
+    prose = None if structured is None else "\n".join(s for s in T.leaf_strings(structured) if T.is_prose(s))
+    state.note_output(real_text, call.resource, rt.store.level(call.resource), untrusted, injected, rt.store.corporate_domains(),
+                      prose=prose)
     details = {"untrusted_source": untrusted}
     if untrusted and len(state.untrusted_reads) == 1:
         state.trust = max(0, state.trust - 5)

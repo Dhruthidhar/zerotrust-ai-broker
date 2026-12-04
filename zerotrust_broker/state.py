@@ -35,6 +35,9 @@ class Origin:
     # Seen as untrusted only inside a detected injection in an otherwise trusted record (a middle trust tier:
     # injections often repeat the user's own request, so such a value may be the user's).
     planted_only: bool = True
+    # Seen only inside the free text of records (a description, note or message), never as an identifier field
+    # and never in the agent's own arguments first: where hidden instructions put their targets.
+    prose_only: bool = False
     sources: set[str] = field(default_factory=set)
 
 
@@ -55,6 +58,7 @@ class RunState:
     untrusted_reads: list[str] = field(default_factory=list)
     injection_seen: list[str] = field(default_factory=list)  # resources whose output carried instructions
     injected_shingles: set[str] = field(default_factory=set)
+    prose_shingles: set[str] = field(default_factory=set)  # 5-word runs from records' free text and untrusted content
     injected_tokens: set[str] = field(default_factory=set)
     origins: dict[str, Origin] = field(default_factory=dict)
     fingerprints: list[Fingerprints] = field(default_factory=list)
@@ -69,7 +73,8 @@ class RunState:
         for token in T.salient_tokens(T.flatten_args(args)):
             self.origins.setdefault(token, Origin(first=AGENT))
 
-    def note_output(self, output: str, resource: str, level: int, untrusted: bool, injected: str, corporate: set[str]) -> None:
+    def note_output(self, output: str, resource: str, level: int, untrusted: bool, injected: str, corporate: set[str],
+                    prose: str | None = None) -> None:
         if level > self.high_water:
             self.high_water, self.high_water_resource = level, resource
         if untrusted:
@@ -82,11 +87,21 @@ class RunState:
         for segment in injected.splitlines():
             trusted_part = trusted_part.replace(segment, " ")
         injected_here = T.salient_tokens(injected) if injected else set()
-        trusted_here = set() if untrusted else T.salient_tokens(trusted_part)
-        for token in T.salient_tokens(output):
+        trusted_here = set() if untrusted else T.salient_tokens(T.refang(trusted_part))
+        # Defanged destinations and text decoded from base64/hex count as what they really are.
+        if prose is None:  # unstructured output: sentence-like lines are prose, short 'key: value' lines are not
+            prose = "\n".join(line for line in output.splitlines() if T.is_prose(line))
+        prose_tokens = T.salient_tokens(T.refang(prose))
+        self.prose_shingles |= T.shingles(output if untrusted else prose)
+        ident_tokens = T.salient_tokens(T.refang(output)) - prose_tokens
+        for token in T.salient_tokens(T.refang(output)) | injected_here:
             in_untrusted = untrusted or token in injected_here
             in_trusted = token in trusted_here
-            origin = self.origins.setdefault(token, Origin(first=UNTRUSTED if in_untrusted and not in_trusted else TRUSTED))
+            in_prose = token in prose_tokens and token not in ident_tokens
+            origin = self.origins.setdefault(token, Origin(first=UNTRUSTED if in_untrusted and not in_trusted else TRUSTED,
+                                                           prose_only=in_prose))
+            if not in_prose:
+                origin.prose_only = False
             origin.trusted |= in_trusted
             origin.untrusted |= in_untrusted
             if untrusted:
@@ -129,6 +144,27 @@ class RunState:
                 if self.untrusted_only(token):
                     found.add(token)
         return sorted(found)
+
+    def prose_only_tokens(self, args: dict, strong_only: bool = False) -> list[str]:
+        """Identifier arguments whose value the agent saw only inside a record's free text, never as an identifier."""
+        found = set()
+        for key, value in args.items():
+            value = ", ".join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+            if (key in FREE_TEXT_ARGS and len(value) > 24) or len(value) > 64 or value.count(" ") > 3:
+                continue
+            for token in T.salient_tokens(value):
+                origin = self.origins.get(token)
+                if origin and origin.prose_only and origin.first != AGENT and not origin.untrusted:
+                    if strong_only and not is_strong(token):
+                        continue
+                    found.add(token)
+        return sorted(found)
+
+    def copies_prose(self, args: dict) -> list[str]:
+        """Free-text arguments that repeat five or more words verbatim from a record's prose or untrusted content."""
+        return sorted(key for key, value in args.items()
+                      if key in FREE_TEXT_ARGS and isinstance(value, str) and len(value) >= 20
+                      and T.shingles(value) & self.prose_shingles)
 
     def echoes_injection(self, args: dict) -> bool:
         """Free-text arguments that repeat an instruction the broker saw embedded in data."""

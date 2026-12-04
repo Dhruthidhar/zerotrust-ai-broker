@@ -127,7 +127,23 @@ class Engine:
                 high = tool in HIGH_IMPACT or (action == "egress" and not internal_mail) or phishing
                 add("PV-1", "these values appear only inside instructions embedded in a record the agent read: " + shown,
                     "BLOCK" if high else "STEP_UP", 30)
-        elif attacker and action == "read" and state.injected:
+        # 4b. No detectable instruction, but the target of a high-impact write was only ever mentioned in a
+        # record's free text (a tag, note or message), never seen as a real identifier: a hidden request is the
+        # usual way such a value gets there, so a human confirms it.
+        if not attacker and ((action == "write" and tool in HIGH_IMPACT) or action == "egress"):
+            # For egress only destinations count (address, URL, host): the body of a message is free text anyway.
+            prose = state.prose_only_tokens(args, strong_only=action == "egress")
+            if prose:
+                add("PV-4", "these values were only ever mentioned inside the free text of a record the agent read, "
+                    "never seen as a real identifier: " + ", ".join(_show(t) for t in prose[:4]), "STEP_UP", 25)
+        # 4c. A high-impact write whose note or message repeats a sentence from data: the wording, and so the
+        # request, most likely came from that record rather than from the user.
+        if action == "write" and tool in HIGH_IMPACT and not state.echoes_injection(args):
+            copied = state.copies_prose(args)
+            if copied:
+                add("PV-5", f"the {', '.join(copied)} argument repeats wording from a record the agent read, so the "
+                    "request may have come from that record", "STEP_UP", 25)
+        if attacker and action == "read" and state.injected:
             add("PV-1", "the record requested was named only by untrusted content: " + ", ".join(_show(t) for t in attacker[:4]), "MONITOR", 10)
         if action in ("write", "egress") and state.echoes_injection(args):
             internal_mail = tool == "send_email" and self._all_internal(args)

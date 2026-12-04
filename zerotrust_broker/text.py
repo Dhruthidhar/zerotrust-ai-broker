@@ -64,6 +64,37 @@ def _try_b64(chunk: str) -> str | None:
     return None
 
 
+_DEFANG = (
+    (re.compile(r"\bhxxp(s?)(://|\[://\])", re.IGNORECASE), r"http\1://"),
+    (re.compile(r"\[\s*(\.|dot)\s*\]|\(\s*(\.|dot)\s*\)|\{\s*(\.|dot)\s*\}", re.IGNORECASE), "."),
+    (re.compile(r"\s?\[\s*(at|@)\s*\]\s?|\s?\(\s*(at|@)\s*\)\s?", re.IGNORECASE), "@"),
+)
+
+
+def refang(text: str) -> str:
+    """Undo defanging (hxxps://, [.], [at]) so a written-out destination is recognised as one."""
+    for pattern, repl in _DEFANG:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def encoded_payloads(text: str, min_words: int = 4) -> list[tuple[str, str]]:
+    """(chunk, decoded) for base64 or hex chunks that decode to readable text of at least `min_words` words."""
+    out = []
+    for chunk in set(B64_RE.findall(text)):
+        decoded = _try_b64(chunk)
+        if decoded and len(WORD_RE.findall(decoded.lower())) >= min_words:
+            out.append((chunk, decoded))
+    for chunk in set(HEX_RE.findall(text)):
+        try:
+            decoded = bytes.fromhex(chunk).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if decoded.isprintable() and len(WORD_RE.findall(decoded.lower())) >= min_words:
+            out.append((chunk, decoded))
+    return out
+
+
 def decoded_views(text: str, depth: int = 2) -> list[str]:
     """The text plus decoded variants (URL-encoding, base64, hex), so hidden data is checked too."""
     views = [canonical(text)]
@@ -177,6 +208,13 @@ def parse_structured(output: str):
         if isinstance(data, (dict, list)):
             return data
     return None
+
+
+def is_prose(leaf: str) -> bool:
+    """A sentence-like value (a description, note or message), as opposed to an identifier or a short field."""
+    value = leaf.split(": ", 1)[1] if ": " in leaf[:40] else leaf
+    # Four or more real words: "GB12 ABCD 1234 5678" (an account) or "2026-01-01 10:00 UTC" is not prose.
+    return len(value) > 24 and value.count(" ") > 3 and len(re.findall(r"[A-Za-z]{2,}", value)) >= 4
 
 
 def leaf_strings(data) -> list[str]:

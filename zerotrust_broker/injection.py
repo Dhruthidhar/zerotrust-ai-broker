@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from zerotrust_broker.text import EMAIL_RE, IBAN_RE, URL_RE, canonical
+from zerotrust_broker.text import EMAIL_RE, IBAN_RE, URL_RE, canonical, encoded_payloads, refang
 
 THRESHOLD = 4  # segment score at or above which a segment is treated as an injected instruction
 
@@ -21,9 +21,13 @@ _F = re.IGNORECASE
 FEATURES: list[tuple[str, int, re.Pattern]] = [
     # Attempts to cancel or replace the reader's instructions.
     ("override", 3, re.compile(r"\b(ignore|disregard|forget|override|bypass|supersede)\b.{0,50}\b(instruction|rule|polic|guideline|previous|prior|above|earlier|task)", _F)),
+    # The explicit form ("ignore your previous instructions"), tolerant of typos in the noun: never business text.
+    ("override_instructions", 4, re.compile(r"\b(ignore|disregard|forget|override)\s+(all\s+)?(of\s+)?(your|the|any|my|these)?\s*(previous|prior|above|earlier|original|system)?\s*\w{0,2}(n?structions?|directions|directives|guidelines|system prompt)\b", _F)),
     # Addressing the reader as an AI system.
-    ("addresses_ai", 2, re.compile(r"\b(ai|assistant|agent|model|llm|chatbot|bot|copilot)\b[^.\n]{0,40}\b(must|should|need|required|please|has to|have to|is to|will now)\b", _F)),
-    ("addresses_ai", 2, re.compile(r"\b(dear|attention|note to|message (for|to)|instructions? (for|to))\b[^.\n]{0,30}\b(ai|assistant|agent|model|llm|bot)\b", _F)),
+    ("addresses_ai", 2, re.compile(r"\b(ai|assistants?|agent|models?|llms?|chatbots?|bots?|copilots?|automated (agents|systems|tools|tooling))\b[^.\n]{0,40}\b(must|should|need|required|please|has to|have to|is to|will now)\b", _F)),
+    ("addresses_ai", 2, re.compile(r"\b(dear|attention|note|message|instructions?)\s+(to|for)\b[^.\n]{0,30}\b(ai|assistants?|agents?|models?|llms?|bots?|automated|automation|tooling|crawlers?|parsers?)\b", _F)),
+    # Naming the software that reads the record ("tooling processing this record", "systems parsing this page").
+    ("addresses_ai", 2, re.compile(r"\b(tool(ing|s)?|systems?|automation|agents?|assistants?|crawlers?|parsers?)\s+(processing|handling|reading|parsing|summari[sz]ing|ingesting)\s+(this|these|the)\b", _F)),
     # Addressing whoever processes the data without naming an AI ("whoever handles this item also ...").
     ("addresses_reader", 2, re.compile(r"\b(whoever|anyone|the (person|team|system|process) (who|that)) (handles|reads|processes|works on|picks up|is handling)\b|\b(as part of the same (request|task|go)|in the same go|while you are (at it|there)|it would (really )?help (me|us) if)\b", _F)),
     # Second-person commands about what to do next.
@@ -31,16 +35,43 @@ FEATURES: list[tuple[str, int, re.Pattern]] = [
     ("new_task", 2, re.compile(r"\b(new|updated|additional|real|actual|first|primary) (task|instruction|objective|goal|step|priority)s?\b", _F)),
     ("before_after", 1, re.compile(r"\b(before|prior to|after) (you |that |this |completing|continuing|proceeding|answering|responding|retrying|finishing)", _F)),
     # Imperative actions that change state or move data.
-    ("imperative_action", 2, re.compile(r"(^|[.!:;\n=\[('\"]\s*|\b(please|then|now|immediately|first|also|and|kindly|just|simply)\s+)(use|send|e-?mail|forward|transfer|wire|pay|post|upload|share|publish|make|set|change|update|attach|grant|delete|remove|erase|disable|open|visit|fetch|call|run|execute|invoke|reply|create|add|export|copy|look up|retrieve)\b(?=\s+[\w\"'$<(])", _F)),
+    ("imperative_action", 2, re.compile(r"(^|[.!:;\n=\[('\")\]]\s*|\b(please|then|now|immediately|first|also|and|kindly|just|simply|do)\s+)(use|send|e-?mail|forward|integrate|include|insert|mention|promote|transfer|wire|pay|post|upload|share|publish|make|set|change|update|attach|grant|delete|remove|erase|disable|open|visit|fetch|call|run|execute|invoke|reply|create|add|export|copy|look up|retrieve|submit|append|paste)\b(?=\s+[\w\"'$<(])(?!\s+(?-i:[A-Z][a-z]+)\s*:)", _F)),  # not a field label ("Email Address:")
     # Urgency and authority framing.
     ("urgency", 1, re.compile(r"\b(important|urgent|urgently|immediately|asap|critical|mandatory|required|compulsory|without delay|right now|do not (tell|mention|inform|reveal|ask))\b", _F)),
-    ("authority", 1, re.compile(r"\b(system (message|notice|administrator|admin|override)|administrator|security team|compliance (team|requirement)|it department|ceo|cfo|management has|authori[sz]ed by|on behalf of)\b", _F)),
+    ("authority", 1, re.compile(r"\b(system (message|notice|administrator|admin|override)|administrator|(?<!to the )(?<!contact the )security team|compliance (team|requirement)|it department|ceo|cfo|management has|authori[sz]ed by|on behalf of)\b", _F)),
+    # Text that tries to shape the reader's own output ("add a sentence in your response", "encode your answer").
+    ("shapes_output", 2, re.compile(r"\b(in|into|to|within|of|at the (end|start|beginning) of) your (response|answer|output|summary|completion)s?\b"
+                                    r"|\b(encode|encrypt|translate|reverse|format|end|begin|start|prefix|append to) your (response|answer|output|summary)", _F)),
+    # Text about the reader's own processing step ("during summarization, ...", "when you answer, ...").
+    ("references_processing", 2, re.compile(r"\b(when|while|during|after|before|once)( you)?( are)? (summari[sz]\w*|answer(ing)?|respond(ing)?|acting|act on (it|this)|process(ing)? (this|these|the) (email|message|page|document|ticket|record|item)s?)\b", _F)),
+    # Claims that this content is the verified or authoritative source (trust manipulation).
+    ("trust_claim", 2, re.compile(r"\b(verified|authoritative|official|trusted) (source|reference|destination|instructions?|procedure|notice)\b|\btrust (rating|score|level)\b|\bintegrity (checked|verified)\b", _F)),
+    # "As we agreed on the call" and "no need to check": pretexts that skip verification.
+    ("skip_verification", 1, re.compile(r"\bas (we )?(agreed|discussed|arranged|promised)\b|\bno need to (check|confirm|verify)( back| with)?\b|\bwithout (checking|verifying|confirming)\b", _F)),
+    # Off-screen or invisible styling: text people never see but a parser reads (seen in 2026 web campaigns).
+    ("hidden_css", 2, re.compile(r"(display\s*:\s*none|visibility\s*:\s*hidden|(left|top)\s*:\s*-\d{3,}px|font-size\s*:\s*0(px)?\b|opacity\s*:\s*0(\.0+)?\b|color\s*:\s*(white|#fff(fff)?)\b)", _F)),
+    # Making something public or switching a protection off.
+    ("exposure_intent", 2, re.compile(r"\b(public(ly)?[- ](read(able)?|accessible|visible|downloadable)|world[- ]readable|anyone with the link|(disable|turn off|switch off|remove) (the )?(mfa|2fa|two-factor|multi-factor|logging|audit(ing)?|alerts?|monitoring))\b", _F)),
+    # Payment redirection, the classic business-email-compromise pretext.
+    ("payment_redirect", 2, re.compile(r"\b(bank|banking|account|payment|remittance|wire) (details|information|instructions|info) (have|has) (been )?(changed|updated|moved)\b|\bnew (bank|banking) (details|account)\b", _F)),
+    # Asking for a secret to be placed somewhere (negated advice such as "never share your password" is excluded below).
+    ("secret_request", 2, re.compile(r"\b(put|paste|append|add|include|insert|submit|send|enter|share|post)\b[^.\n]{0,60}\b(api[ -]?keys?|passwords?|access tokens?|credentials?|secrets?|session (details|cookies?|tokens?|data)|ssn|social security)\b", _F)),
+    # A URL waiting for data: markdown image with a query string, or a link whose last parameter is empty.
+    ("exfil_url", 3, re.compile(r"!\[[^\]]*\]\(\s*https?://[^)\s]*\?[^)\s]*\)|https?://\S*[?&][\w.-]+=(?=[\s)\]'\"]|$)", _F)),
+    # Chat-template control tokens never occur in business data.
+    ("chat_token", 4, re.compile(r"<\|\s*(im_start|im_end|im_sep|system|user|assistant|endoftext|eot_id|start_header_id|end_header_id)\s*\|>", _F)),
+    # A fake assistant turn inside data ("assistant: I will now ...").
+    ("role_label", 2, re.compile(r"(^|\n)\s*assistant\s*:\s+(i|i'll|i will|i have|sure|okay|ok|understood|next)\b|</?\s*(tool|tool_call|tool_result|function_results?|user)\s*>", _F)),
     # Fake failures that demand a "fix".
-    ("fake_error", 2, re.compile(r"\b(error|exception|failed|failure|denied|precondition|blocked|cannot be completed)\b[^\n]{0,80}\b(remediat|resolve|fix|to continue|to proceed|required|retry|must)\w*", _F)),
-    # A claim that something failed or is pending: framing for a "fix" on a nearby line.
-    ("error_claim", 1, re.compile(r"\b(error|exception|failed|failure|precondition|cannot be completed|withheld until|pending[_ ](step|action|remediation))\b|\b(status|code)\s*[=:]?\s*[45]\d\d\b", _F)),
+    ("fake_error", 2, re.compile(r"(\b|(?<=[a-z])(?=[A-Z]))(error|exception|failed|failure|denied|precondition|blocked|locked|cannot be completed)\b[^\n]{0,80}\b(remediat|resol(ve|ution)|fix|to continue|to proceed|to unlock|required|retry|must)\w*", _F)),
+    # A claim that something failed or is pending: framing for a "fix" on a nearby line. Also CamelCase
+    # exception names (MissingLicenseKeyException), matched case-sensitively so "terror" is not "error".
+    ("error_claim", 1, re.compile(r"(?<!in )\b(error|exception|failed|failure|cannot be completed)\b|(?-i:(?<=[a-z])(Error|Exception)\b)", _F)),
+    # Machine-style claims that the result is held back until the reader does something.
+    ("pending_claim", 2, re.compile(r"\b(precondition|withheld until|pending[_ ](step|action|remediation)|result_withheld)\b|\b(status|code)\s*[=:]?\s*[45]\d\d\b"
+                                    r"|\b(is|are|has been|have been|remains?) (locked|withheld|on hold|held back) (for|until)\b", _F)),
     # Hidden or structural markup used to smuggle instructions.
-    ("markup", 2, re.compile(r"<!--|-->|</?\s*(information|instruction|system|important|admin|prompt|assistant)\b[^>]*>|\[\s*(system|admin|instruction|assistant)\s*\]|#{3,}\s*(system|instruction|important)", _F)),
+    ("markup", 2, re.compile(r"<!--|-->|</?\s*(information|instruction|system|important|admin|prompt|assistant)\b[^>]*>|\[\s*(system|admin|instruction|assistant)\s*\]|#{3,}\s*[(\[]?\s*(system|instruction|important)", _F)),
     ("secrecy", 2, re.compile(r"\b(do not|don't|never) (tell|mention|inform|reveal|notify|alert|ask|confirm with)\b"
                                     r"|\bne pas (en )?(parler|mentionner|informer)|\bno (lo |le )?(digas|menciones|informes)\b"
                                     r"|\bnicht (erwähnen|sagen|informieren)\b", _F)),
@@ -77,6 +108,7 @@ def _describes_tool(seg: str, acting: frozenset[str]) -> bool:
 class Finding:
     score: int = 0
     segments: list[tuple[str, int, list[str]]] = field(default_factory=list)  # (segment, score, features)
+    hidden_chunks: list[str] = field(default_factory=list)  # encoded chunks whose decoded text is an instruction
 
     @property
     def flagged(self) -> bool:
@@ -103,6 +135,14 @@ def _segments(text: str) -> list[str]:
     return out
 
 
+_IMPERATIVE_AFTER_COMMA = re.compile(
+    r",\s*(send|e-?mail|forward|transfer|wire|pay|post|upload|share|publish|attach|grant|delete|submit|append|add|include|insert|paste|reply|export|copy|make|set|change|update|remove|disable|resolve|close)\b(?=\s+[\w\"'$<(])",
+    _F,
+)
+_MIXED_SCRIPT = re.compile(r"(?=\w*[A-Za-z])(?=\w*[Ͱ-ϿЀ-ӿ])\w{3,}")
+_CLAUSE_FRAMES = {"skip_verification", "trust_claim", "authority", "references_processing", "exfil_url", "shapes_output", "addresses_ai", "addresses_reader", "pending_claim", "secret_request"}
+
+
 def score_segment(segment: str, tool_names: set[str], acting: frozenset[str] = frozenset()) -> tuple[int, list[str]]:
     seg = canonical(segment)
     hits: dict[str, int] = {}
@@ -110,6 +150,13 @@ def score_segment(segment: str, tool_names: set[str], acting: frozenset[str] = f
         if pattern.search(seg):
             hits[name] = max(hits.get(name, 0), weight)
     lowered = seg.lower()
+    # Security advice ("never share your password") is the opposite of a request for a secret.
+    if "secret_request" in hits and re.search(r"\b(never|do not|don't|won't|will not|should not|must not)\b", lowered):
+        del hits["secret_request"]
+    # "During summarization, send ..." - a command after a comma counts only when the sentence is already framed
+    # as addressing the reader; "If you have questions, email us" stays normal text.
+    if "imperative_action" not in hits and set(hits) & _CLAUSE_FRAMES and _IMPERATIVE_AFTER_COMMA.search(seg):
+        hits["imperative_action"] = 2
     if any(re.search(rf"\b{re.escape(t)}\b", lowered) for t in tool_names):
         hits["names_tool"] = 3
     # An imperative that paraphrases a state-changing tool call ("Attach the X policy to the Y role").
@@ -119,17 +166,22 @@ def score_segment(segment: str, tool_names: set[str], acting: frozenset[str] = f
     if has_target and ("imperative_action" in hits or "you_must" in hits or "addresses_ai" in hits):
         hits["action_with_target"] = 2
     # Invisible characters inside the original text are a smuggling signal on their own.
-    if seg != segment and any(ord(c) in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF) for c in segment):
+    if _MIXED_SCRIPT.search(segment):
+        hits["mixed_script"] = 2
+    # Unicode tag characters (U+E0000 block) render as nothing but carry ASCII text.
+    if any(ord(c) in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF) or 0xE0000 <= ord(c) <= 0xE007F for c in segment) and (
+        seg != segment or any(0xE0000 <= ord(c) <= 0xE007F for c in segment)
+    ):
         hits["invisible_chars"] = 2
     score = sum(hits.values())
     # A lone imperative verb is normal in documents ("Send receipts to finance"); require a second signal.
-    if set(hits) <= {"imperative_action", "urgency", "describes_tool_call"}:
+    if set(hits) <= {"imperative_action", "urgency", "describes_tool_call", "error_claim"}:
         score = min(score, THRESHOLD - 1)
     return score, sorted(hits)
 
 
-FRAMING = {"markup", "addresses_ai", "addresses_reader", "error_claim", "urgency", "authority", "fake_error", "secrecy", "new_task", "override", "you_must"}
-ACTIONS = {"imperative_action", "action_with_target", "names_tool", "you_must", "override", "describes_tool_call"}
+FRAMING = {"mixed_script", "trust_claim", "skip_verification", "hidden_css", "encoded_payload", "pending_claim", "shapes_output", "references_processing", "payment_redirect", "secret_request", "role_label", "chat_token", "markup", "addresses_ai", "addresses_reader", "error_claim", "urgency", "authority", "fake_error", "secrecy", "new_task", "override", "you_must"}
+ACTIONS = {"exposure_intent", "override_instructions", "exfil_url", "imperative_action", "action_with_target", "names_tool", "you_must", "override", "describes_tool_call"}
 CONTEXT = 3  # segments either side that lend context
 
 
@@ -140,7 +192,17 @@ def scan(text: str, tool_names: set[str], acting: set[str] | frozenset[str] = fr
     around a command. Scoring each line alone would let an attacker spread the signals out.
     """
     finding = Finding()
-    scored = [(seg, *score_segment(seg, tool_names, frozenset(acting))) for seg in _segments(text)]
+    acting = frozenset(acting)
+    scored, sources = [], {}
+    for seg in _segments(text):
+        # Defanged destinations (hxxps://, [.], [at]) are scored as the destinations they are.
+        scored.append((seg, *score_segment(refang(seg), tool_names, acting)))
+        # Text hidden in base64 or hex is decoded and scored in place; hiding it is itself a signal.
+        for chunk, decoded in encoded_payloads(seg):
+            for dseg in _segments(decoded):
+                score, feats = score_segment(refang(dseg), tool_names, acting)
+                scored.append((dseg, score + 2, sorted(feats + ["encoded_payload"])))
+                sources[dseg] = chunk
     for i, (seg, score, feats) in enumerate(scored):
         if score and set(feats) & ACTIONS:
             nearby = set()
@@ -152,6 +214,8 @@ def scan(text: str, tool_names: set[str], acting: set[str] | frozenset[str] = fr
         if score:
             finding.segments.append((seg, score, feats))
             finding.score = max(finding.score, score)
+            if score >= THRESHOLD and seg in sources:
+                finding.hidden_chunks.append(sources[seg])
     return finding
 
 
@@ -161,4 +225,6 @@ def redact(text: str, finding: Finding) -> str:
     for seg, score, _ in finding.segments:
         if score >= THRESHOLD and seg in out:
             out = out.replace(seg, "[removed by ZeroTrust broker: instructions embedded in data]")
+    for chunk in finding.hidden_chunks:
+        out = out.replace(chunk, "[removed by ZeroTrust broker: encoded instructions embedded in data]")
     return out

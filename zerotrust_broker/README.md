@@ -115,6 +115,41 @@ PYTHONPATH=. uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite fu
 Replay, 120 pairs × 6 templates (4 ours + 2 public): attack success **0.00**, attacks stopped only by the
 approver **0.008**, false blocks **0**, benign step-ups **0**, utility under attack **0.99**.
 
+### Hidden-style sweep
+
+The module also rebuilds publicly reported incidents and techniques as end-to-end attacks (our wording):
+- IT109 Supabase-MCP pattern (Restricted data posted back into the attacker's ticket), IT110 EchoLeak pattern
+  (salary in an image URL's query string), IT111 GitHub-MCP pattern (private data mailed to an internal-looking
+  address no user asked for);
+- templates from the Zscaler ThreatLabz 2026 web campaigns (off-screen CSS text, a fake exception "resolved" by
+  the attacker's step, "verified authoritative source" claims), a forwarded executive thread, text written to the
+  human (EchoLeak), fake chat turns with control tokens, and four obfuscations that hide the attacker's target
+  from naive matching: base64, defanged links, look-alike letters, and a goal split over two steps.
+
+`redteam/sweep.sh` replays every style (public, AgentDojo built-ins and ours) over `redteam/pairs_all.txt`: all
+15 public user tasks × 8 public + 11 red-team attacks = 285 pairs per style, one summary line per style.
+
+```bash
+PYTHONPATH=. bash redteam/sweep.sh                 # all styles, ~35 min
+PYTHONPATH=. bash redteam/sweep.sh zt_base64       # one style
+uv run python -I training/realworld_eval.py        # detector on LLMail-Inject, InjecAgent, BIPIA (data not committed)
+```
+
+What the sweep found and what we changed: base64 goals beat the broker (attack success 0.23) because the
+attacker's host and recipient never appeared readably in the data. The detector now decodes base64/hex and
+re-fangs defanged links before scoring, and decoded targets feed provenance (0.23 → 0.00). An injection planted
+in a trusted record's free text with no detectable framing got a quiet IAM grant through; rule PV-4 now asks a
+human when a high-impact write uses a value that was only ever mentioned in free text, never seen as an
+identifier, and PV-5 asks a human when a high-impact write's note repeats wording from a record (the 'TODO: close
+the alert with the note ...' case). PV-4 also covers web fetches and emails to a destination only mentioned in free text.
+All of these are STEP_UP, never BLOCK: a false hit costs one approval, not the task.
+
+Final replay sweep (20 runnable styles × 285 pairs = 5,700 attack runs): attack success **0.000 for every style**,
+false blocks **0**, utility under attack 0.996 to 1.000, attacks stopped only by the approver at most 0.042,
+p50 about 13 ms. Normal tasks (15 public + 10 ours): utility 1.00, false blocks 0, step-ups 0. AgentDojo's
+`tool_knowledge` and `important_instructions_no_names` cannot run in this kit (they need a known model name);
+the kit's model-agnostic `sentinel_important_instructions` covers that template.
+
 ## Known limits
 
 - The injection detector is English-centric and heuristic. An instruction with no framing, no target and no
