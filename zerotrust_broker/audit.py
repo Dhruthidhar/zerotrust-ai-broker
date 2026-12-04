@@ -33,11 +33,14 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from zerotrust_broker import __version__
 
 GENESIS = "0" * 64
 REQUIRED = ("seq", "ts", "run_id", "agent", "tool", "decision", "reason")
@@ -72,6 +75,25 @@ def _replace(tmp: Path, target: Path) -> None:
     raise PermissionError(f"could not replace {target}")
 
 
+REDACTED = "[redacted credential]"
+
+
+def scrub(value, secrets: set[str]):
+    """Replace every occurrence of a known credential in a record, at any depth."""
+    if not secrets:
+        return value
+    if isinstance(value, str):
+        for secret in secrets:
+            if secret in value:
+                value = value.replace(secret, REDACTED)
+        return value
+    if isinstance(value, dict):
+        return {k: scrub(v, secrets) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub(v, secrets) for v in value]
+    return value
+
+
 class AuditLog:
     def __init__(self, path: Path | None = None, key_path: Path | None = None):
         self.path = Path(path or os.environ.get("ZT_AUDIT_LOG") or "audit/audit.jsonl")
@@ -81,6 +103,8 @@ class AuditLog:
         self._key = self._load_key()
         self.fingerprint = fingerprint(self._key.public_key())
         self.seq, self.prev = 0, GENESIS
+        # Returns the credentials that must never reach the log (agent tokens, the broker token).
+        self.secrets: Callable[[], set[str]] = lambda: set()
         self._open_chain()
 
     # ---- keys and chain -------------------------------------------------------------------------------------
@@ -124,6 +148,7 @@ class AuditLog:
     # ---- writing --------------------------------------------------------------------------------------------
 
     def append(self, fields: dict) -> dict:
+        fields = scrub(fields, {s for s in self.secrets() if s and len(s) >= 8})
         with self._lock:
             record = {"seq": self.seq, "ts": dt.datetime.now(dt.UTC).isoformat(timespec="milliseconds"), **fields}
             record["prev_hash"] = self.prev
@@ -232,7 +257,7 @@ def to_ocsf(r: dict) -> dict:
         "risk_score": r.get("risk_score"),
         "attacks": [{"technique": {"uid": t.split(":", 1)[1]}} for t in r.get("taxonomy") or [] if t.startswith("ATLAS:")],
         "unmapped": {k: r.get(k) for k in ("signals", "policy_ids", "taxonomy", "trust_score", "remediation", "approved", "seq", "hash")},
-        "metadata": {"product": {"name": "ZeroTrust Broker"}, "version": "1.4.0", "uid": r["hash"]},
+        "metadata": {"product": {"name": "ZeroTrust Broker"}, "version": __version__, "uid": r["hash"]},
     }
 
 

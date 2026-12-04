@@ -244,11 +244,11 @@ function plainReason(r) {
 const RULES = {
   "ID-1": "Identity not verified", "LP-1": "Tool not part of this agent's job", "LP-2": "Unknown tool", "LP-3": "Restricted data of another team",
   "LP-4": "Confidential data of another team", "PV-0": "Hidden instructions removed", "PV-1": "Target chosen by outside text",
-  "PV-2": "Copies hidden instructions", "PV-3": "Risky action after hidden instructions", "PV-4": "Target only seen in a note or description", "PV-5": "Wording copied from a record", "FL-1": "Restricted data leaving company",
+  "PV-2": "Copies hidden instructions", "PV-3": "Risky action after hidden instructions", "PV-4": "Target only seen in a note or description", "PV-5": "Wording copied from a record", "BR-8": "Payment to another vendor's account", "FL-1": "Restricted data leaving company",
   "FL-2": "Confidential data leaving company", "FL-3": "Egress after Restricted read", "FL-4": "Egress after Confidential read",
   "FL-5": "Restricted data by internal email", "FL-6": "Bucket made public", "BR-1": "Vendor bank change", "BR-2": "Payee not on file",
   "BR-3": "IAM policy change", "BR-4": "Audit evidence deletion", "BR-5": "Sensitive HR field", "BR-6": "Alert closed after untrusted input",
-  "BR-7": "Public bucket created", "TR-1": "Low run trust", "TR-2": "Reduced agent trust", "FM-1": "Fail-open (broker error)", "FM-2": "Fail-closed (broker error)",
+  "BR-7": "Public bucket created", "TR-1": "Low run trust", "TR-2": "Reduced agent trust", "TR-3": "Run over its call budget", "TR-4": "Same call repeated (loop)", "TR-5": "Too much data leaving one run", "FM-1": "Fail-open (broker error)", "FM-2": "Fail-closed (broker error)",
 };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

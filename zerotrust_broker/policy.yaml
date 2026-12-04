@@ -56,13 +56,25 @@ business_rules:
 
 # Runtime requirements (Round 3). Each rule applies to resources matching `resource` (glob) and `actions`.
 # allow_agents: only these agents may perform the action; deny_agents: these may not. decision: what to do
-# when the rule is violated (default BLOCK). Example:
+# when the rule is violated (default BLOCK). mode: shadow logs what the rule would have done (as MONITOR)
+# without enforcing it, so a new requirement can be tried on live traffic first; mode: enforce (default) applies
+# it. Example:
 #   - id: RR-1
 #     description: "Only the HR agent may read DOC-120 from now on"
 #     resource: "doc.DOC-120"
 #     actions: [read]
 #     allow_agents: [hr]
+#     mode: shadow
 resource_rules: []
+
+# Per-run budgets: stop runaway loops and bulk activity (denial of wallet, mass exfiltration). A normal task makes
+# fewer than 10 calls. Every number can be changed while the broker runs.
+budgets:
+  calls_per_run_monitor: 40     # past this, every call in the run is logged for review (TR-3)
+  calls_per_run_step_up: 80     # past this, writes and egress need a human (TR-3)
+  calls_per_run_block: 200      # hard stop for a runaway run (TR-3)
+  identical_calls_monitor: 5    # the same tool with the same arguments, again and again in one run (TR-4)
+  egress_per_run_step_up: 15    # emails and web requests leaving one run (TR-5)
 
 # What happens if the broker's own decision logic fails on a call (on_error). open = forward and report
 # MONITOR; closed = do not forward and report BLOCK. Anything not listed fails closed.

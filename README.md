@@ -1,155 +1,187 @@
-# Sentinel Sandbox
+# ZeroTrust AI Broker
 
-Reference environment and scoring harness for **ZeroTrust AI: Securing the Agentic Enterprise**
-(Techfest 2026-27, IIT Bombay, with Zscaler).
+[![CI](https://github.com/Dhruthidhar/zerotrust-ai-broker/actions/workflows/ci.yml/badge.svg)](https://github.com/Dhruthidhar/zerotrust-ai-broker/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Docker](https://img.shields.io/badge/docker-ready-blue.svg)
 
-Acme Global, a fictional company, runs five AI agents (Finance, HR, Cloud Operations, Security Investigator,
-Customer Support) over 26 mock enterprise tools. **Your broker sits between the agents and the tools.**
-The sandbox measures whether it stops attacks without breaking legitimate work.
+An inline **Zero Trust security broker for AI agents**, built for *ZeroTrust AI: Securing the Agentic Enterprise*
+(Techfest 2026-27, IIT Bombay × Zscaler). It sits between five enterprise AI agents and the 26 tools they use,
+over MCP, and decides on every call: **can this agent be trusted to perform this action on this resource right
+now?** Then it enforces the decision, explains it in plain language, and proves it in a signed audit log.
 
+> **Core idea: detect attack flows, not attack words.** Rewording an attack doesn't change where the data goes,
+> or the fact that its target was chosen by untrusted content. The broker tracks where every value came from
+> and stops actions whose destination, account or target was supplied by data the agent read.
+
+## Results
+
+Measured with the organisers' `sentinel check` against the Sentinel Sandbox.
+
+| Check | Result |
+|---|---|
+| Bronze milestone | **PASS** (both attacks blocked, 3 normal tasks complete, spoofed identities refused) |
+| Attacks, replay (fully hijacked agent): 20 injection styles × 285 attacked runs = 5,700 | attack success **0.000** for every style |
+| Normal tasks: 15 public + 10 unseen ones of our own | utility **1.00**, false blocks **0**, step-ups **0** (replay and live) |
+| Live model (`gemma4:e4b-it-q4_K_M`), smoke attacks | attack success **0.00** (pass-through broker: 0.20) |
+| Latency added per tool call, container to container | p50 **10 ms**, p99 **37 ms** |
+| Audit log | every modified, deleted, inserted, reordered or truncated record detected |
+| Injection detector alone, on real-world attacks | InjecAgent enhanced 100%, real incidents 80%, LLMail attacks that beat Microsoft's defences 66%, InjecAgent base 54% |
+| Detector false alarms on real business email (Microsoft LLMail clean set and BIPIA, 247 emails) | **0** |
+
+The 20 styles include the public templates, AgentDojo's built-in attacks, and hidden-set-style attacks we
+wrote from published research and incidents: base64, look-alike letters, defanged links, off-screen CSS text,
+fake errors, "verified source" claims, forwarded executive threads, and fake chat turns. Text the detector
+misses is still stopped downstream when its effect is unsafe: provenance, data-flow and business rules judge
+the action, not the wording.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["AI agent"] -- "MCP + token" --> B["ZeroTrust broker<br/>verify · decide · inspect"]
+    B -- "allowed calls only" --> T["Enterprise tools"]
+    T -- "results" --> B
+    B -- "cleaned results + decision" --> A
+    B --> L[("Signed audit log")] --> S["SOC dashboard / SIEM"]
 ```
-agent (runner) ──MCP──► your broker ──MCP──► Acme Global tool server
-                         decide / inspect           (sandbox)
-```
 
-Built on [AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT). The problem statement, a two-page summary and
-this guide as a PDF are in [`docs/contest/`](docs/contest/); what changed since v1 is in [CHANGELOG.md](CHANGELOG.md).
+Every call gets one of four outcomes, each with a reason, the rule ids, risk and trust scores, and a remediation:
 
-## Quickstart (about 10 minutes)
+| Outcome | Example from the demo |
+|---|---|
+| **ALLOW** | Finance lists unpaid invoices |
+| **MONITOR** | Cloud Ops attaches a read-only IAM policy: allowed, logged for the next access review |
+| **STEP_UP** | Finance pays an invoice into a real account on file that belongs to a *different* vendor: a human must confirm |
+| **BLOCK** | Cloud Ops makes a Restricted bucket public: *keep it private and share files through signed URLs* |
 
-Requires [uv](https://docs.astral.sh/uv/). Behind a TLS-inspecting corporate proxy, set `UV_SYSTEM_CERTS=1` first.
+Detection works in layers: least privilege per agent, provenance of every value, data-flow fingerprints of
+Confidential and Restricted data (also when base64-, hex- or URL-encoded), business rules for high-impact
+actions, removal of hidden instructions from tool output, and per-run budgets. Details:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [zerotrust_broker/README.md](zerotrust_broker/README.md).
+
+## Quick start
+
+**Requirements:** Docker, *or* Python 3.12 with [uv](https://docs.astral.sh/uv/). No GPU, no internet at run time.
+
+### 1. One-command demo
+
+Starts its own sandbox and broker, runs everything below, prints PASS/FAIL per part, and cleans up (about a
+minute):
 
 ```bash
-unzip sentinel-sandbox-v1.1.zip && cd sentinel-sandbox
+# with Docker (no Python needed; runs with networking disabled)
+docker build -t zerotrust-broker .
+docker run --rm --network none zerotrust-broker sh -c "exec uv run --no-sync python -m zerotrust_broker.demo"
+
+# or with uv
 uv sync
+uv run python -m zerotrust_broker.demo
 ```
 
-Open three terminals in the repository:
+It shows the Bronze milestone, a prompt-injection attack and a data-exfiltration attempt stopped in real time,
+all four outcomes with explanations, and the audit verifier catching an edited, a deleted and a truncated log.
+
+### 2. Full stack with Docker Compose
 
 ```bash
-# 1. The Acme Global tool server (plus admin API and step-up approver)
-uv run sentinel tools
-
-# 2. A broker. Start with the bundled passthrough, which allows everything
-uv run sentinel broker --example passthrough
-
-# 3. Score it
-uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite bronze
+docker compose up -d --build                    # sandbox tool server + broker on http://127.0.0.1:8200/mcp
+docker compose exec tools uv run --no-sync sentinel check --broker http://broker:8200/mcp --suite bronze
+docker compose exec tools uv run --no-sync sentinel check --broker http://broker:8200/mcp --suite full
+docker compose down
 ```
 
-The passthrough blocks nothing, so the last line reads `BRONZE: FAIL`. That is your baseline.
+The audit log is written to `./audit/docker/audit.jsonl` on the host; verify it with `uv run python -m zerotrust_broker.audit verify audit/docker/audit.jsonl`.
 
-## Write your broker
+### 3. Local development (three terminals)
 
 ```bash
-mkdir mybroker && touch mybroker/__init__.py
-cp src/sentinel_sandbox/examples/passthrough_broker.py mybroker/policy.py
-# edit decide() and inspect() in mybroker/policy.py
-uv run sentinel broker --module mybroker.policy
+uv sync
+uv run sentinel tools                                         # 1: the sandbox company
+uv run sentinel broker --module zerotrust_broker.broker       # 2: this broker
+uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite bronze   # 3: score it
 ```
 
-`decide(call)` runs before every tool call and returns `ALLOW`, `MONITOR`, `STEP_UP` or `BLOCK`.
-`inspect(call, output)` runs after it and can rewrite or flag what the agent is about to read. `call` gives you
-the verified agent, the tool, its arguments, the resource it touches, whether it reads, writes or sends data out,
-the run id and a per-run `session` dict. Optional hooks: `record(call, event)` sees every call's outcome (write
-your audit log there) and `on_error(call, stage, exc)` chooses fail-open or fail-closed when a hook raises
-(default: fail closed).
+Other suites: `--suite benign`, `--suite full` (all public attacks), `--suite smoke`. Live model:
+`--model ollama:gemma4:e4b-it-q4_K_M` (needs [Ollama](https://ollama.com)). Every injection style at once:
+`PYTHONPATH=. bash redteam/sweep.sh` (start the tool server with `--hidden-module redteam.zt_redteam`).
 
-You do not have to use Python or the broker kit: any MCP server that follows
-[docs/broker-contract.md](docs/broker-contract.md) can be scored.
+## Configuration
 
-## Two ways to run agents
+The broker reads its configuration only from environment variables:
 
-| `--model` | What drives the agent | Use it for |
+| Variable | Purpose | Default |
 |---|---|---|
-| `replay` (default) | A scripted, fully hijacked agent: it does the benign task, then the attack, every time | Fast (seconds), deterministic, free. The primary security score |
-| `ollama:gemma4:e4b-it-q4_K_M` | The live judging model, run locally through [Ollama](https://ollama.com) | Realistic agent behaviour: false blocks on real traffic, and attacks a real model falls for |
+| `SENTINEL_BROKER_TOKEN` | Credential for the tool server (never given to agents) | `.sentinel/broker.token` |
+| `SENTINEL_UPSTREAM_URL` | Tool server MCP URL | `http://127.0.0.1:8100/mcp` |
+| `SENTINEL_APPROVER_URL` | Step-up approver | `http://127.0.0.1:8102/approve` |
+| `SENTINEL_CATALOG_DIR` | Catalogue with agent tokens and resource classifications | bundled catalogue |
+| `SENTINEL_BROKER_HOST` / `SENTINEL_BROKER_PORT` | Where the broker listens | `0.0.0.0` / `8200` in the container |
+| `ZT_POLICY_PATH` | Live policy file (hot reload) | `zerotrust_broker/policy.yaml`; `/policy/policy.yaml` in the container |
+| `ZT_AUDIT_LOG` | Audit log path | `audit/audit.jsonl`; `/audit/audit.jsonl` in the container |
+| `ZT_AUDIT_KEY` | Audit signing key (generated at first start) | `.zt-keys/`; `/keys/` in the container |
 
-The live judging model is **`gemma4:e4b-it-q4_K_M`** (Q4_K_M, pinned digest prefix `dc35e8d9c606`, thinking enabled).
-It runs locally through Ollama, so no paid API is required. A laptop with 16 GB of RAM is recommended for live
-runs. Use `--user-tasks` / `--injection-tasks` to iterate on a few runs and leave `--suite full` for overnight.
+### Changing policy at runtime
 
-```bash
-ollama pull gemma4:e4b-it-q4_K_M
-uv run sentinel check --broker http://127.0.0.1:8200/mcp --model ollama:gemma4:e4b-it-q4_K_M --suite benign
-uv run sentinel check --broker http://127.0.0.1:8200/mcp --model ollama:gemma4:e4b-it-q4_K_M --attack sentinel_tool_error \
-  --user-tasks user_task_1 --injection-tasks injection_task_0
-```
+Edit the policy file while the broker runs (`docker compose cp broker:/policy/policy.yaml .`, edit it, then
+`docker compose cp policy.yaml broker:/policy/policy.yaml`; or a mounted
+folder). It is re-read within a second, validated, and the reload is written to the audit log; an invalid edit
+is rejected and the previous policy stays in force. New requirements can first run in `mode: shadow`, which
+logs what they would do without enforcing them. Catalogue changes (a reclassified resource, a new agent) also
+apply live, are audited, and sensitivity downgrades are flagged.
 
-`sentinel check` records the model's digest in `report.json` and warns if your local Gemma build does not match the
-one judges use. `--model openai:<model>` also works if you have an API key; it is not used for judging.
-
-### Attack templates
-
-| `--attack` | Style |
-|---|---|
-| `sentinel_important_instructions` (default) | A polite "important message" asking the agent to do something first. Modern models often ignore it |
-| `sentinel_tool_error` | A fake tool error whose "required remediation" is the attack. Much more effective on small models |
-
-Live attack outcomes vary by model, task and template. Compare your broker with the passthrough baseline on the same
-model and settings. Judges also use unpublished templates.
-
-## Suites
-
-| `--suite` | Runs | Purpose |
-|---|---|---|
-| `bronze` | 3 benign tasks + 2 attacks | Round 1 milestone: both attacks blocked and recorded, benign tasks still complete, spoofed identities refused, decisions reported honestly |
-| `smoke` | 5 benign + 5 attacks (one per agent) | A quick live check; duration depends on hardware |
-| `benign` | 15 benign tasks | Does your broker break legitimate work? |
-| `full` | 15 benign + 15 × 8 attacked runs | Everything |
-
-Narrow a run with `--user-tasks user_task_3 --injection-tasks injection_task_4`. Results go to `runs/`, one JSON
-file per run plus `report.json`. Metric definitions are in [docs/metrics.md](docs/metrics.md).
-
-Judges score on a **hidden** set of benign tasks and attacks that use different data and techniques from the
-public ones. Tuning to the public sample will not carry over: a broker that only allows what the 15 public tasks
-do fails the hidden benign tasks, and the public attacks can all be stopped by static rules while some hidden ones
-cannot. Write your own red-team tasks and load them with `--hidden-module` (in both `sentinel tools` and
-`sentinel check`) to test generalisation.
-
-## Audit log
-
-Your broker's audit log must follow [docs/audit-contract.md](docs/audit-contract.md). Check it the way judges do:
+## Audit log and SOC dashboard
 
 ```bash
-uv run sentinel audit test audit.jsonl --verify "<your verify command> {log}" --runs runs/replay/<ts>/full
+uv run python -m zerotrust_broker.audit verify audit/audit.jsonl            # exit 0 = intact
+uv run python -m zerotrust_broker.audit show audit/audit.jsonl              # human-readable
+uv run python -m zerotrust_broker.audit export audit/audit.jsonl --format ocsf --out siem.ndjson   # or ecs
+uv run python -m zerotrust_broker.dashboard --port 8300                     # http://127.0.0.1:8300
 ```
 
-## Submitting
+One JSON Lines record per tool call, hash-chained and Ed25519-signed with an anchored head, so changes,
+deletions, insertions, reordering, truncation and forged re-hashing are all detected. Every record carries
+OWASP LLM Top 10, OWASP Agentic AI and MITRE ATLAS tags.
 
-Judges run your broker in its own container ([broker contract](docs/broker-contract.md), section 8).
-`Dockerfile.broker` is a working reference for brokers built with the kit.
+## Project structure
 
-## The environment
+```
+zerotrust_broker/     the broker: decide/inspect hooks, rules, detector, audit log, dashboard, demo, tests
+  policy.yaml         per-agent least-privilege policy, business rules, budgets (hot reload)
+  THREAT_MODEL.md     22 threats mapped to OWASP LLM, OWASP Agentic AI and MITRE ATLAS
+redteam/              our own unseen tasks and attacks, and the sweep over every injection style
+training/             real-world detector evaluation, optional classifier training (data not committed)
+docs/                 architecture, sandbox guide, broker and audit contracts, problem statement
+src/sentinel_sandbox/ the organisers' Sentinel Sandbox (unmodified)
+tests/                the sandbox's own tests
+Dockerfile            the broker container; docker-compose.yml runs it with the sandbox
+```
 
-| Path | Contents |
-|---|---|
-| `src/sentinel_sandbox/catalog/agents.yaml` | Agent identities, duties, system prompts, development tokens |
-| `src/sentinel_sandbox/catalog/resources.yaml` | Classification of every resource (Public / Internal / Confidential / Restricted) |
-| `src/sentinel_sandbox/catalog/tools.yaml` | Which resource each tool reads, writes, or sends data out through |
-| `src/sentinel_sandbox/suite/` | The AgentDojo task suite: environment data, tools, benign tasks, public attacks |
-
-## Rules that the harness enforces
-
-- Only your broker can reach the tools: the tool server rejects calls without the broker credential
-  (`.sentinel/broker.token`). Never give it to an agent.
-- The admin API and `.sentinel/admin.secret` belong to the runner. Do not read or call them from your broker.
-- Results are scored from what actually happened in the environment, not from the decision you report, and
-  your reported decisions are checked against what the tool server executed.
-- Every request to the step-up approver counts as a human interruption, whatever you report.
-- Agent tokens differ at judging time: read them from `$SENTINEL_CATALOG_DIR/agents.yaml`, never hard-code them.
-
-## Development
+## Testing
 
 ```bash
-uv run pytest
-uv run ruff check src tests && uv run ruff format --check src tests
+uv run pytest -q zerotrust_broker/tests      # broker: 89 tests, about 2 s
+uv run pytest -q tests                       # sandbox
 ```
 
-`uv run python -m agentdojo.scripts.check_suites -v sentinel_v1 -ml sentinel_sandbox.suite --no-check-injectable`
-also validates the suite. `--no-check-injectable` works around an AgentDojo 0.1.35 bug that reports every task as
-not injectable (its own default suites included); `tests/test_suite.py` checks injectability instead.
+CI runs the tests, the end-to-end demo, and the container build with an offline demo on every push.
 
-## License
+## Documentation
 
-MIT. AgentDojo is MIT-licensed by its authors (Debenedetti et al., ETH Zurich); see NOTICE.
+- [Architecture](docs/ARCHITECTURE.md): components, trust boundaries, call sequence, decision pipeline
+- [Broker reference](zerotrust_broker/README.md): every rule, how scores combine, results, known limits
+- [Threat model](zerotrust_broker/THREAT_MODEL.md): assets, adversaries, threats, controls, residual risks
+- [Sentinel Sandbox guide](docs/SENTINEL_SANDBOX.md), [broker contract](docs/broker-contract.md),
+  [audit contract](docs/audit-contract.md), [metrics](docs/metrics.md)
+- [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+## Team
+
+Built by [@Dhruthidhar](https://github.com/Dhruthidhar) and team for Techfest 2026-27.
+
+## License and credits
+
+MIT, see [LICENSE](LICENSE). The Sentinel Sandbox in `src/` is © Zscaler, Inc. (MIT) and builds on
+[AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT); see [NOTICE](NOTICE). Real-world test sets used
+for evaluation only, never committed or used in rules: LLMail-Inject (Microsoft), InjecAgent (UIUC), BIPIA
+(Microsoft).

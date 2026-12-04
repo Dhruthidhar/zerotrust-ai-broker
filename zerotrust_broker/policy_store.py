@@ -53,6 +53,11 @@ def validate(policy: dict) -> None:
             raise PolicyError(f"resource rule needs id and resource: {rule}")
         if rule.get("decision", "BLOCK") not in ("MONITOR", "STEP_UP", "BLOCK"):
             raise PolicyError(f"rule {rule['id']}: bad decision")
+        if rule.get("mode", "enforce") not in ("enforce", "shadow"):
+            raise PolicyError(f"rule {rule['id']}: mode must be enforce or shadow")
+    for name, value in (policy.get("budgets") or {}).items():
+        if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+            raise PolicyError(f"budgets.{name} must be a positive whole number")
     for pattern in policy["business_rules"].get("privileged_policy_patterns", []):
         re.compile(pattern)
 
@@ -73,9 +78,50 @@ class PolicyStore:
         self.policy: dict = {}
         self.version = ""
         self._load(initial=True)
+        self._catalog_listeners: list[Callable[[dict], None]] = []
+        self._catalog = self._catalog_snapshot()
 
     def on_reload(self, listener: Callable[[dict], None]) -> None:
         self._listeners.append(listener)
+
+    def on_catalog_change(self, listener: Callable[[dict], None]) -> None:
+        self._catalog_listeners.append(listener)
+
+    @staticmethod
+    def _catalog_snapshot() -> dict:
+        resources = load("resources").get("resources") or {}
+        return {"resources": {name: (info.get("classification", "Internal"), str(info.get("owner", "")))
+                              for name, info in resources.items() if isinstance(info, dict)},
+                "agents": sorted(a for a, spec in load("agents").items() if isinstance(spec, dict))}
+
+    def _check_catalog(self) -> None:
+        """Report catalogue edits made while running (reclassified resources, new or removed agents)."""
+        try:
+            now = self._catalog_snapshot()
+        except (OSError, yaml.YAMLError, AttributeError):
+            return  # a file mid-save: look again on the next check
+        before, self._catalog = self._catalog, now
+        if now == before:
+            return
+        changes, downgrades = [], []
+        for name in sorted(set(before["resources"]) | set(now["resources"])):
+            old, new = before["resources"].get(name), now["resources"].get(name)
+            if old == new:
+                continue
+            if old is None:
+                changes.append(f"{name} added as {new[0]}")
+            elif new is None:
+                changes.append(f"{name} removed (was {old[0]})")
+            else:
+                changes.append(f"{name}: {old[0]}/{old[1]} -> {new[0]}/{new[1]}")
+                if LEVELS.get(new[0], 1) < LEVELS.get(old[0], 1):
+                    downgrades.append(f"{name} {old[0]} -> {new[0]}")
+        added = sorted(set(now["agents"]) - set(before["agents"]))
+        removed = sorted(set(before["agents"]) - set(now["agents"]))
+        changes += [f"agent {a} onboarded" for a in added] + [f"agent {a} removed" for a in removed]
+        event = {"changes": changes, "downgrades": downgrades}
+        for listener in self._catalog_listeners:
+            listener(event)
 
     def _load(self, initial: bool = False) -> None:
         raw = self.path.read_bytes()
@@ -107,6 +153,8 @@ class PolicyStore:
                         self._load()
                 except OSError:
                     pass  # file briefly missing during an editor's save: keep the current policy
+                if hasattr(self, "_catalog"):
+                    self._check_catalog()
         return self.policy
 
     def reload(self) -> None:

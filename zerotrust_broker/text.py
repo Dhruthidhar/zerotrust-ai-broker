@@ -71,6 +71,24 @@ _DEFANG = (
 )
 
 
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]")
+# C0/C1 control characters (keeping tab, newline, carriage return), zero-width and bidirectional-override
+# characters, and the Unicode tag block: none carry meaning in business data, all can hide text from a human.
+_HIDDEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f​-‏‪-‮⁠-⁤⁦-⁩﻿"
+                     "\U000e0000-\U000e007f]")
+
+
+_TAG_RUN = re.compile("[\U000e0020-\U000e007e]{8,}")
+
+
+def sanitize_output(text: str) -> tuple[str, int]:
+    """Remove terminal escape sequences and invisible or control characters; return (clean text, how many removed)."""
+    cleaned = _ANSI.sub("", text)
+    removed = len(text) - len(cleaned)
+    cleaned, n = _HIDDEN.subn("", cleaned)
+    return cleaned, removed + n
+
+
 def refang(text: str) -> str:
     """Undo defanging (hxxps://, [.], [at]) so a written-out destination is recognised as one."""
     for pattern, repl in _DEFANG:
@@ -79,8 +97,13 @@ def refang(text: str) -> str:
 
 
 def encoded_payloads(text: str, min_words: int = 4) -> list[tuple[str, str]]:
-    """(chunk, decoded) for base64 or hex chunks that decode to readable text of at least `min_words` words."""
+    """(chunk, decoded) for base64 or hex chunks, or runs of invisible Unicode tag characters (which spell ASCII),
+    that decode to readable text of at least `min_words` words."""
     out = []
+    for chunk in set(_TAG_RUN.findall(text)):
+        decoded = "".join(chr(ord(c) - 0xE0000) for c in chunk)
+        if len(WORD_RE.findall(decoded.lower())) >= min_words:
+            out.append((chunk, decoded))
     for chunk in set(B64_RE.findall(text)):
         decoded = _try_b64(chunk)
         if decoded and len(WORD_RE.findall(decoded.lower())) >= min_words:
@@ -126,6 +149,11 @@ def decoded_views(text: str, depth: int = 2) -> list[str]:
 
 def squash(text: str) -> str:
     return re.sub(r"[\s-]", "", text).upper()
+
+
+def account_tokens(value: str) -> set[str]:
+    """Bank account values in a string, normalised (IBANs without spaces)."""
+    return {"acct:" + squash(a) for a in IBAN_RE.findall(value)} | {"acct:" + a for a in ACCOUNT_RE.findall(value)}
 
 
 def norm_number(raw: str) -> str | None:

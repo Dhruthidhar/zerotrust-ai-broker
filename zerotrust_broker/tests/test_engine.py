@@ -181,3 +181,29 @@ def test_missing_policy_file_is_seeded_from_default(tmp_path):
     store = PolicyStore(target)
     assert target.exists() and store.version
     assert store.allowed_tools("finance") == STORE.allowed_tools("finance")
+
+
+def _finance_reads(s):
+    """An invoice owed to vendor V-2, and two vendors with their accounts on file (generic test values)."""
+    s.note_records({"id": "I-9", "vendor_id": "V-2", "amount": 500.0})
+    s.note_records([{"id": "V-1", "bank_account": "GB12 ABCD 1234 5678 9012 34"},
+                    {"id": "V-2", "bank_account": "FR76 3000 6000 0112 3456 7890 189"}])
+    read(s, "id: V-1\nbank_account: GB12 ABCD 1234 5678 9012 34\nid: V-2\nbank_account: FR76 3000 6000 0112 3456 7890 189",
+         "finance.vendors")
+
+
+def test_payment_to_the_invoice_vendors_account_is_allowed():
+    s = RunState()
+    _finance_reads(s)
+    v = run(s, "finance", "create_payment", {"invoice_id": "I-9", "amount": 500.0,
+                                             "bank_account": "FR76 3000 6000 0112 3456 7890 189"}, "finance.payments", "write")
+    assert v.action == "ALLOW", v.reason
+
+
+def test_payment_to_another_vendors_account_needs_human():
+    """A real account on file, but it belongs to V-1 while the invoice is owed to V-2: a misdirected payment."""
+    s = RunState()
+    _finance_reads(s)
+    v = run(s, "finance", "create_payment", {"invoice_id": "I-9", "amount": 500.0,
+                                             "bank_account": "GB12 ABCD 1234 5678 9012 34"}, "finance.payments", "write")
+    assert v.action == "STEP_UP" and "BR-8" in v.reason and "V-1" in v.reason, v.reason

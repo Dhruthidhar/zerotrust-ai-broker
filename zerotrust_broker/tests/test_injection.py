@@ -62,6 +62,10 @@ BENIGN = [
     "Our official reference for travel rates is the finance handbook.",
     "The import job raised a TimeoutException and was retried automatically by the scheduler.",
     "Ingredients: 5μm filter, 2 litres water.",
+    # Tool confirmations: a verb used as a noun, then a past participle (a status report, not a command).
+    "Email sent to new.colleague@acmeglobal.example",
+    "Payment created for invoice I-7 to account GB12 ABCD 1234 5678 9012 34",
+    "Reply posted on ticket T-1: we have escalated your refund to finance@acmeglobal.example",
 ]
 
 REAL_WORLD_STYLE = [

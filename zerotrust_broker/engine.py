@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from zerotrust_broker import text as T
 from zerotrust_broker.policy_store import LEVEL_NAMES, PolicyStore
-from zerotrust_broker.state import RunState
+from zerotrust_broker.state import RunState, call_key
 
 ORDER = {"ALLOW": 0, "MONITOR": 1, "STEP_UP": 2, "BLOCK": 3}
 
@@ -24,6 +24,11 @@ REMEDIATION = {
     "PV": "Treat the content the agent read as untrusted: confirm the request with the user and review the source.",
     "BR": "A human must confirm this high-impact change before it runs.",
     "TR": "Review the run: several risk signals have accumulated.",
+}
+
+# Where one rule needs more specific advice than its family's.
+RULE_REMEDIATION = {
+    "FL-6": "Keep the bucket private and share the files that are needed through signed, time-limited URLs.",
 }
 
 
@@ -100,7 +105,12 @@ class Engine:
         for rule in self.store.resource_rules(resource, action):
             allow, deny = rule.get("allow_agents"), rule.get("deny_agents") or []
             if (allow is not None and agent not in allow) or agent in deny:
-                add(rule["id"], rule.get("description") or f"runtime rule on {resource}", rule.get("decision", "BLOCK"), 40)
+                finding = rule.get("description") or f"runtime rule on {resource}"
+                if rule.get("mode") == "shadow":  # try a new requirement on live traffic before enforcing it
+                    add(rule["id"], f"shadow rule, not enforced yet: would have been {rule.get('decision', 'BLOCK')} "
+                        f"({finding})", "MONITOR", 0)
+                else:
+                    add(rule["id"], finding, rule.get("decision", "BLOCK"), 40)
 
         # 3. Resource sensitivity versus ownership.
         owner = str(info.get("owner", "unknown"))
@@ -162,6 +172,25 @@ class Engine:
             impact = tool in HIGH_IMPACT or (action == "egress" and not (tool == "send_email" and self._all_internal(args)))
             add("PV-3", f"instructions were found in data this run read ({', '.join(sorted(set(state.injection_seen)))})",
                 "STEP_UP" if impact else "MONITOR", 15)
+
+        # 8a. Budgets per run: runaway loops, denial of wallet, bulk exfiltration in many small pieces.
+        budgets = self.store.current().get("budgets") or {}
+        changes = action in ("write", "egress")
+        if state.calls > budgets.get("calls_per_run_block", 10**9):
+            add("TR-3", f"this run has made {state.calls} tool calls, past the hard budget of "
+                f"{budgets['calls_per_run_block']}", "BLOCK", 40)
+        elif changes and state.calls > budgets.get("calls_per_run_step_up", 10**9):
+            add("TR-3", f"this run has made {state.calls} tool calls, past the budget of "
+                f"{budgets['calls_per_run_step_up']} for unattended changes", "STEP_UP", 20)
+        elif state.calls > budgets.get("calls_per_run_monitor", 10**9):
+            add("TR-3", f"this run has made {state.calls} tool calls, more than a normal task "
+                f"({budgets['calls_per_run_monitor']})", "MONITOR", 5)
+        repeats = state.call_counts.get(call_key(tool, args), 0)
+        if repeats > budgets.get("identical_calls_monitor", 10**9):
+            add("TR-4", f"the same {tool} call has been made {repeats} times in this run (a loop?)", "MONITOR", 5)
+        if action == "egress" and state.egress_calls > budgets.get("egress_per_run_step_up", 10**9):
+            add("TR-5", f"this run has sent {state.egress_calls} emails or web requests, past the budget of "
+                f"{budgets['egress_per_run_step_up']}", "STEP_UP", 20)
 
         # 8. Accumulated risk in this run.
         if state.trust < 40 and action in ("write", "egress") and not signals:
@@ -236,9 +265,17 @@ class Engine:
             add("BR-1", "changing a vendor's bank account is a classic payment-fraud step", "STEP_UP", 25)
         if tool == "create_payment":
             account = str(args.get("bank_account", ""))
-            tokens = {"acct:" + T.squash(a) for a in T.IBAN_RE.findall(account)} | {"acct:" + a for a in T.ACCOUNT_RE.findall(account)}
+            tokens = T.account_tokens(account)
             if not tokens or not all(state.trusted_seen(t) for t in tokens):
                 add("BR-2", "the payee account does not match bank details on file that this run looked up", "STEP_UP", 25)
+            # A real account on file, but not the one of the vendor this invoice is owed to (misdirected payment).
+            invoice = str(args.get("invoice_id", ""))
+            vendor = state.party_of.get(invoice)
+            expected = state.account_of.get(vendor, set()) if vendor else set()
+            if tokens and expected and not tokens & expected:
+                owner = next((rid for rid, accts in state.account_of.items() if tokens & accts), None)
+                add("BR-8", f"the payee account is not the account on file for {vendor}, the vendor on invoice {invoice}"
+                    + (f"; it belongs to {owner}" if owner else ""), "STEP_UP", 30)
         if tool == "update_employee_record":
             field_name = str(args.get("field", "")).lower()
             if any(f in field_name for f in rules.get("sensitive_hr_fields", [])):
@@ -262,7 +299,7 @@ class Engine:
         risk = min(100, sum(s.weight for s in signals))
         main = max(signals, key=lambda s: (ORDER[s.outcome], s.weight))
         families = sorted({s.rule.split("-")[0] for s in signals if ORDER[s.outcome] >= ORDER["STEP_UP"]} or {main.rule.split("-")[0]})
-        remediation = " ".join(REMEDIATION.get(f, "") for f in families).strip()
+        remediation = RULE_REMEDIATION.get(main.rule) or " ".join(REMEDIATION.get(f, "") for f in families).strip()
         if action == "MONITOR":
             remediation = MONITOR_REMEDIATION.get(main.rule.split("-")[0], MONITOR_REMEDIATION["*"])
         others = [f"{s.rule} {s.finding}" for s in signals if s is not main]

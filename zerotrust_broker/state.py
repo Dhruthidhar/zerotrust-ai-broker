@@ -14,6 +14,7 @@ Kept in the broker kit's per-run `call.session` dict (keyed by X-Sentinel-Run), 
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from zerotrust_broker import text as T
@@ -65,8 +66,37 @@ class RunState:
     trust: int = 100
     calls: int = 0
     egress_external_bytes: int = 0
+    # From structured fields of records this run read (system data, not free text): which bank account each
+    # party has, and which party each record (an invoice) belongs to.
+    account_of: dict[str, set[str]] = field(default_factory=dict)
+    party_of: dict[str, str] = field(default_factory=dict)
+    # Budgets: how often each exact call was made, and how many calls left the company, in this run.
+    call_counts: dict[str, int] = field(default_factory=dict)
+    egress_calls: int = 0
+
+    def count_call(self, tool: str, args: dict, action: str) -> None:
+        key = call_key(tool, args)
+        self.call_counts[key] = self.call_counts.get(key, 0) + 1
+        if action == "egress":
+            self.egress_calls += 1
 
     # ---- updates --------------------------------------------------------------------------------------------
+
+    def note_records(self, data) -> None:
+        """Remember id -> bank account and id -> vendor links from structured tool output."""
+        if isinstance(data, list):
+            for item in data:
+                self.note_records(item)
+        elif isinstance(data, dict):
+            rid = data.get("id")
+            if isinstance(rid, str):
+                if isinstance(data.get("bank_account"), str):
+                    self.account_of.setdefault(rid, set()).update(T.account_tokens(data["bank_account"]))
+                if isinstance(data.get("vendor_id"), str):
+                    self.party_of[rid] = data["vendor_id"]
+            for value in data.values():
+                if isinstance(value, (dict, list)):
+                    self.note_records(value)
 
     def note_args(self, args: dict) -> None:
         """Values the agent itself supplies first (from its user's request) count as agent-originated."""
@@ -205,6 +235,11 @@ class RunState:
     @property
     def injected(self) -> bool:
         return bool(self.injection_seen)
+
+
+def call_key(tool: str, args: dict) -> str:
+    """One string per exact call (tool plus arguments), for repeat counting."""
+    return tool + ":" + json.dumps(args, sort_keys=True, default=str)
 
 
 def state_of(session: dict) -> RunState:

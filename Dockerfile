@@ -19,7 +19,8 @@
 # Runtime policy changes (Round 3) without a restart: the live policy is /policy/policy.yaml, on a writable volume.
 # Edit it in place, or mount a folder there to edit it from the host (an empty folder is seeded with the shipped
 # policy when the broker handles its first call):
-#     docker exec <container> vi /policy/policy.yaml        or        -v <policy dir>:/policy
+#     docker cp <container>:/policy/policy.yaml . ; edit ; docker cp policy.yaml <container>:/policy/policy.yaml
+#     or mount a folder:  -v <policy dir>:/policy
 # The broker re-reads the file within a second, audits every reload, and keeps the old policy if an edit is
 # invalid. Catalogue changes in $SENTINEL_CATALOG_DIR apply the same way.
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim

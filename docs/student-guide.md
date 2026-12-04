@@ -1,7 +1,7 @@
 # Sentinel Sandbox: Student Guide
 
 Guide to the reference environment for **ZeroTrust AI: Securing the Agentic Enterprise** (Techfest 2026-27,
-IIT Bombay, with Zscaler). Read this alongside the problem statement. The repository's `README.md` and `docs/`
+IIT Bombay, with Zscaler). Read this alongside the problem statement. The sandbox guide (`docs/SENTINEL_SANDBOX.md`) and `docs/`
 are the authoritative reference.
 
 ## What it is
@@ -31,7 +31,7 @@ Three processes:
 
 ```
 sentinel-sandbox/
-├── README.md                     quickstart, suites, attack templates
+├── docs/SENTINEL_SANDBOX.md      sandbox quickstart, suites, attack templates
 ├── docs/
 │   ├── broker-contract.md        rules for a broker written in any language
 │   └── metrics.md                what each score means

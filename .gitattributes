@@ -1,0 +1,8 @@
+# Store text with LF line endings so scripts run unchanged in Linux containers and CI.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.onnx binary
