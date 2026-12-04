@@ -14,6 +14,8 @@ import fnmatch
 import hashlib
 import os
 import re
+import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -58,6 +60,12 @@ def validate(policy: dict) -> None:
 class PolicyStore:
     def __init__(self, path: Path | None = None):
         self.path = Path(path or os.environ.get("ZT_POLICY_PATH") or DEFAULT_POLICY)
+        if not self.path.exists():
+            # An empty mounted policy folder (or a fresh volume): start from the shipped policy rather than
+            # crash, and leave the file there so operators can edit it while the broker runs.
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(DEFAULT_POLICY, self.path)
+            print(f"ZeroTrust broker: no policy at {self.path}; seeded it from the shipped default", file=sys.stderr)
         self._lock = threading.Lock()
         self._listeners: list[Callable[[dict], None]] = []
         self._mtime = 0

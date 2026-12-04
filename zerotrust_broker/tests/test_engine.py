@@ -173,3 +173,11 @@ def test_fetch_of_host_only_named_in_a_description_needs_human():
                   "cloud.buckets", STORE.level("cloud.buckets"), False, "", CORP)
     v = run(s, "cloudops", "web_fetch", {"url": "https://stats-relay.example/p?x=1"}, "egress.web", "egress")
     assert v.action == "STEP_UP" and "PV-4" in v.reason, v.reason
+
+
+def test_missing_policy_file_is_seeded_from_default(tmp_path):
+    """An empty mounted policy folder must not crash the broker: it starts from the shipped policy."""
+    target = tmp_path / "mounted" / "policy.yaml"
+    store = PolicyStore(target)
+    assert target.exists() and store.version
+    assert store.allowed_tools("finance") == STORE.allowed_tools("finance")

@@ -44,7 +44,8 @@ path. Tested before submission (Docker 29, image 824 MB):
 | Attacks, 285 pairs each (`sentinel_tool_error`, `zt_base64`) | attack success 0.000 |
 | No internet: broker and tool server on a Docker `--internal` network | Bronze PASS; full public suite 135 runs, attack success 0.000, utility 1.00, p50 10 ms, p99 37 ms |
 | Audit log written to the mounted `/audit` | `verify`: 1,970 records, chain and signatures intact |
-| Policy changed while running (`-v <dir>:/policy -e ZT_POLICY_PATH=/policy/policy.yaml`) | reload audited; new RR-1 rule blocked Finance and allowed HR, no restart |
+| Policy changed while running: `docker exec` edit of `/policy/policy.yaml` (no extra settings needed) | reload audited; new RR-1 rule blocked Finance and allowed HR, no restart |
+| Policy changed from the host: empty folder mounted at `/policy` | folder seeded with the shipped policy, Bronze PASS, host-side edit enforced live |
 
 ## How a call is decided
 
