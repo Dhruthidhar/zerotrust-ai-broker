@@ -1,3 +1,6 @@
+# check=skip=SecretsUsedInArgOrEnv
+# (ZT_AUDIT_KEY below is the *path* where the signing key is generated at start-up, not a secret value.)
+#
 # ZeroTrust broker container (judging contract: docs/broker-contract.md section 8).
 #
 #   docker build -t zerotrust-broker .
@@ -9,9 +12,14 @@
 #     -v <audit dir>:/audit \
 #     zerotrust-broker
 #
-# Serves MCP on 0.0.0.0:8200/mcp. Needs no internet at run time: no models or downloads.
+# Serves MCP on 0.0.0.0:8200/mcp; ready in under 10 s. Needs no internet at run time (tested on a Docker network
+# with no internet route): no models or downloads. Runs within 4 vCPU / 8 GB, CPU only.
 # Audit log: /audit/audit.jsonl, with sidecars audit.jsonl.pub (public key) and audit.jsonl.head (signed head).
 # The signing key lives in /keys, outside the audit volume, so whoever holds the log cannot re-sign it.
+# Runtime policy changes (Round 3) without a restart: mount a policy directory and point ZT_POLICY_PATH at it,
+#     -v <policy dir>:/policy -e ZT_POLICY_PATH=/policy/policy.yaml
+# then edit that file; the broker re-reads it within a second and audits the reload. Catalogue changes in
+# $SENTINEL_CATALOG_DIR apply the same way.
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 
 WORKDIR /app

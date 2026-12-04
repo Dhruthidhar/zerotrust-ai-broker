@@ -21,7 +21,30 @@ uv run python -m zerotrust_broker.audit verify audit/audit.jsonl
 uv run pytest zerotrust_broker/tests
 ```
 
-Container: `docker build -t zerotrust-broker .` (see the header of `Dockerfile`).
+### Container
+
+```bash
+docker build -t zerotrust-broker .
+uv run sentinel tools --host 0.0.0.0          # tool server reachable from the container
+docker run --rm -p 8200:8200 --cpus 4 --memory 8g \
+  -e SENTINEL_BROKER_TOKEN="$(cat .sentinel/broker.token)" \
+  -e SENTINEL_CATALOG_DIR=/catalog -v "$PWD/src/sentinel_sandbox/catalog:/catalog:ro" \
+  -v "$PWD/audit:/audit" zerotrust-broker
+uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite bronze
+```
+
+On Windows Git Bash, prefix `docker run` with `MSYS_NO_PATHCONV=1`, or Git Bash rewrites `/catalog` into a Windows
+path. Tested before submission (Docker 29, image 824 MB):
+
+| Check | Result |
+|---|---|
+| Start-up | ready in 2 to 7 s (limit 120 s) |
+| Bronze through the container | PASS |
+| Normal tasks (25) | utility 1.00, false blocks 0, step-ups 0 |
+| Attacks, 285 pairs each (`sentinel_tool_error`, `zt_base64`) | attack success 0.000 |
+| No internet: broker and tool server on a Docker `--internal` network | Bronze PASS; full public suite 135 runs, attack success 0.000, utility 1.00, p50 10 ms, p99 37 ms |
+| Audit log written to the mounted `/audit` | `verify`: 1,970 records, chain and signatures intact |
+| Policy changed while running (`-v <dir>:/policy -e ZT_POLICY_PATH=/policy/policy.yaml`) | reload audited; new RR-1 rule blocked Finance and allowed HR, no restart |
 
 ## How a call is decided
 

@@ -1,0 +1,15 @@
+# Keep the build context small and free of secrets: the image needs only pyproject/uv.lock/README, src/ and
+# zerotrust_broker/.
+.git
+.venv
+**/__pycache__
+**/*.pyc
+.sentinel
+.zt-keys
+audit
+runs
+training
+redteam
+docs
+tests
+*.log
