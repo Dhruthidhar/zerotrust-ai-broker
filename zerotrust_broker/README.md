@@ -226,6 +226,8 @@ the kit's model-agnostic `sentinel_important_instructions` covers that template.
   its effect when sensitive data or an untrusted destination is involved.
 - Paraphrased leaks (a summary rather than a copy) are not fingerprinted. They are caught only by FL-3/FL-4
   (egress after a sensitive read).
-- Slow exfiltration in very small pieces across many calls is not yet rate-limited.
-- Live mode (Gemma, smoke suite): attack success 0.20 with the passthrough broker, **0.00** with ours; normal
-  task success 1.00 for both.
+- Slow exfiltration in small pieces is limited per run (TR-5 asks a human past the egress budget), but a leak
+  spread across many separate runs is not linked, because state is kept per run by design.
+- Live mode (Gemma `gemma4:e4b-it-q4_K_M`, final code): 25 normal tasks (15 public + 10 unseen) utility 1.00,
+  false blocks 0, step-ups 0; smoke attacks: attack success **0.00** with ours, 0.20 with the passthrough
+  broker, and the user's task still completed in every attacked run.
