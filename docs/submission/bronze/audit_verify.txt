@@ -1,0 +1,1 @@
+OK: 12 records, chain and signatures intact, head anchored at seq 11 (key 2ad67a32aebcd04a15b796eb1bfc3bfc)
