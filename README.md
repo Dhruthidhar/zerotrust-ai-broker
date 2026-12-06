@@ -132,6 +132,14 @@ is rejected and the previous policy stays in force. New requirements can first r
 logs what they would do without enforcing them. Catalogue changes (a reclassified resource, a new agent) also
 apply live, are audited, and sensitivity downgrades are flagged.
 
+The policy can express the kinds of requirement the finale issues: new agents, reclassification
+(`classification_overrides`), approval thresholds on any numeric argument (`approval_thresholds`, e.g. payments
+above 5,000), who may use which resource (`resource_rules`, with `only_external` for "inside the company only"),
+and budgets. **[docs/RUNBOOK.md](docs/RUNBOOK.md)** has a copy-paste recipe for each. Rehearse with
+`uv run python -m zerotrust_broker.drill`: it applies six such changes to a running broker and checks each one
+(new threshold, reclassification, onboarding, shadow then enforce, a rejected bad edit, a flagged catalogue
+downgrade), each taking effect in under half a second.
+
 ## Audit log and SOC dashboard
 
 ```bash
@@ -170,6 +178,7 @@ CI runs the tests, the end-to-end demo, and the container build with an offline 
 
 ## Documentation
 
+- [Round 3 runbook](docs/RUNBOOK.md): applying new requirements while everything runs
 - [Architecture](docs/ARCHITECTURE.md): components, trust boundaries, call sequence, decision pipeline
 - [Broker reference](zerotrust_broker/README.md): every rule, how scores combine, results, known limits
 - [Threat model](zerotrust_broker/THREAT_MODEL.md): assets, adversaries, threats, controls, residual risks

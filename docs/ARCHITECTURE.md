@@ -68,7 +68,7 @@ for how the risk and trust scores are computed.
 |---|---|---|---|
 | 1 | Identity | Is the token valid for the claimed agent? | ID-1 |
 | 2 | Least privilege | Is the tool in this agent's role; is Restricted data its own? | LP-1..4 |
-| 3 | Runtime rules | Does a requirement added while running forbid this (enforced or shadow)? | RR-* |
+| 3 | Runtime rules | Does a requirement added while running forbid this, or is an amount above an approval threshold (enforced or shadow)? | RR-*, AT-* |
 | 4 | Provenance | Did untrusted content, or a record's free text, choose the target? | PV-0..5 |
 | 5 | Data flow | Is sensitive data (also encoded) about to leave the company? | FL-1..6 |
 | 6 | Business rules | Payments, bank changes, IAM, audit deletion, HR fields, alert closing | BR-1..8 |

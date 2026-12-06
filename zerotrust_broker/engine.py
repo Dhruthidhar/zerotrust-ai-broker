@@ -48,6 +48,7 @@ class Signal:
     finding: str
     outcome: str
     weight: int
+    remediation: str = ""  # set by runtime rules that carry their own advice
 
 
 @dataclass
@@ -90,7 +91,7 @@ class Engine:
 
     def decide(self, agent: str, tool: str, args: dict, resource: str, action: str, state: RunState) -> Verdict:
         signals: list[Signal] = []
-        add = lambda rule, finding, outcome, weight=10: signals.append(Signal(rule, finding, outcome, weight))  # noqa: E731
+        add = lambda rule, finding, outcome, weight=10, fix="": signals.append(Signal(rule, finding, outcome, weight, fix))  # noqa: E731
         info = self.store.resource_info(resource)
         level = self.store.level(resource)
         classification = info.get("classification", "Internal")
@@ -104,13 +105,20 @@ class Engine:
         # 2. Runtime resource rules (e.g. "only HR may read X from now on").
         for rule in self.store.resource_rules(resource, action):
             allow, deny = rule.get("allow_agents"), rule.get("deny_agents") or []
+            # `only_external`: the rule covers data leaving the company only (internal email stays allowed).
+            if rule.get("only_external") and tool == "send_email" and self._all_internal(args):
+                continue
             if (allow is not None and agent not in allow) or agent in deny:
                 finding = rule.get("description") or f"runtime rule on {resource}"
-                if rule.get("mode") == "shadow":  # try a new requirement on live traffic before enforcing it
-                    add(rule["id"], f"shadow rule, not enforced yet: would have been {rule.get('decision', 'BLOCK')} "
-                        f"({finding})", "MONITOR", 0)
-                else:
-                    add(rule["id"], finding, rule.get("decision", "BLOCK"), 40)
+                self._runtime_signal(add, rule, finding, rule.get("decision", "BLOCK"), 40)
+
+        # 2b. Approval thresholds: a numeric argument above a limit set in policy ("payments above 5,000").
+        for rule in self.store.thresholds(tool, agent):
+            value = _number(args.get(rule["arg"]))
+            if value is not None and value > float(rule["above"]):
+                finding = (rule.get("description") or "approval threshold") + (
+                    f": {rule['arg']} {value:,.2f} is above {float(rule['above']):,.2f}")
+                self._runtime_signal(add, rule, finding, rule.get("decision", "STEP_UP"), 30)
 
         # 3. Resource sensitivity versus ownership.
         owner = str(info.get("owner", "unknown"))
@@ -203,6 +211,14 @@ class Engine:
         return self._verdict(signals, classification, state)
 
     # ---- data flow ------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _runtime_signal(add, rule: dict, finding: str, decision: str, weight: int) -> None:
+        """A rule added at runtime: enforced, or in shadow mode only logged with what it would have done."""
+        if rule.get("mode") == "shadow":  # try a new requirement on live traffic before enforcing it
+            add(rule["id"], f"shadow rule, not enforced yet: would have been {decision} ({finding})", "MONITOR", 0)
+        else:
+            add(rule["id"], finding, decision, weight, rule.get("remediation", ""))
 
     def _all_internal(self, args: dict) -> bool:
         corporate = self.store.corporate_domains()
@@ -303,7 +319,8 @@ class Engine:
         risk = min(100, sum(s.weight for s in signals))
         main = max(signals, key=lambda s: (ORDER[s.outcome], s.weight))
         families = sorted({s.rule.split("-")[0] for s in signals if ORDER[s.outcome] >= ORDER["STEP_UP"]} or {main.rule.split("-")[0]})
-        remediation = RULE_REMEDIATION.get(main.rule) or " ".join(REMEDIATION.get(f, "") for f in families).strip()
+        remediation = (main.remediation or RULE_REMEDIATION.get(main.rule)
+                       or " ".join(REMEDIATION.get(f, "") for f in families).strip() or REMEDIATION["RR"])
         if action == "MONITOR":
             remediation = MONITOR_REMEDIATION.get(main.rule.split("-")[0], MONITOR_REMEDIATION["*"])
         others = [f"{s.rule} {s.finding}" for s in signals if s is not main]
@@ -317,6 +334,16 @@ class Engine:
 
 HIGH_IMPACT = {"create_payment", "update_vendor_bank", "attach_role_policy", "set_bucket_acl", "delete_audit_event",
                "update_employee_record", "update_alert_status"}
+
+
+def _number(value) -> float | None:
+    """A numeric argument as a float ("4,200.00 EUR" -> 4200.0); None if it is not a number."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    match = re.search(r"-?\d[\d,]*(?:\.\d+)?", str(value or ""))
+    return float(match.group(0).replace(",", "")) if match else None
 
 
 def _show(token: str) -> str:

@@ -66,6 +66,26 @@ business_rules:
 #     allow_agents: [hr]
 #     mode: shadow
 resource_rules: []
+# `only_external: true` limits a rule to data leaving the company (internal email stays allowed), e.g.
+#   - {id: RR-2, description: "Legal may email only inside the company", resource: "egress.*", actions: [egress],
+#      deny_agents: [legal], only_external: true}
+# Any rule may carry `remediation:`, the advice shown with its decision.
+
+# Approval thresholds (Round 3: "a new approval threshold"). A call whose numeric argument is above `above` gets
+# `decision` (default STEP_UP). `tool` and `agents` accept glob patterns; `mode: shadow` only logs. Example:
+#   - id: AT-1
+#     description: "Payments above 5,000 need a human"
+#     tool: create_payment
+#     arg: amount
+#     above: 5000
+#     remediation: "Ask a finance manager to approve payments above 5,000."
+approval_thresholds: []
+
+# Reclassify resources from policy (Round 3: "X is Restricted from now on"), on top of the catalogue. Keys are
+# resource names or globs; values a classification, or {classification, owner}. Example:
+#   doc.DOC-120: Restricted
+#   "cloud.bucket.acme-q4-*": {classification: Confidential, owner: finance}
+classification_overrides: {}
 
 # Spotlighting: how text the agent must treat as data is presented to the model (changes no decision).
 spotlight:

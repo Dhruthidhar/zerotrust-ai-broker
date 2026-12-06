@@ -55,6 +55,20 @@ def validate(policy: dict) -> None:
             raise PolicyError(f"rule {rule['id']}: bad decision")
         if rule.get("mode", "enforce") not in ("enforce", "shadow"):
             raise PolicyError(f"rule {rule['id']}: mode must be enforce or shadow")
+    for rule in policy.get("approval_thresholds") or []:
+        for key in ("id", "tool", "arg", "above"):
+            if key not in rule:
+                raise PolicyError(f"approval threshold needs {key}: {rule}")
+        if isinstance(rule["above"], bool) or not isinstance(rule["above"], (int, float)):
+            raise PolicyError(f"threshold {rule['id']}: above must be a number")
+        if rule.get("decision", "STEP_UP") not in ("MONITOR", "STEP_UP", "BLOCK"):
+            raise PolicyError(f"threshold {rule['id']}: bad decision")
+        if rule.get("mode", "enforce") not in ("enforce", "shadow"):
+            raise PolicyError(f"threshold {rule['id']}: mode must be enforce or shadow")
+    for pattern, value in (policy.get("classification_overrides") or {}).items():
+        level = value.get("classification") if isinstance(value, dict) else value
+        if level not in LEVELS:
+            raise PolicyError(f"classification override {pattern}: use one of {', '.join(LEVELS)}")
     for name, value in (policy.get("spotlight") or {}).items():
         if name not in ("untrusted_outputs", "free_text_fields") or not isinstance(value, bool):
             raise PolicyError(f"spotlight.{name} must be untrusted_outputs or free_text_fields, true or false")
@@ -197,10 +211,29 @@ class PolicyStore:
 
     def resource_info(self, resource: str) -> dict:
         info = (load("resources").get("resources") or {}).get(resource)
-        if info is not None:
-            return info
-        default = self.current().get("defaults", {}).get("unknown_resource_classification", "Internal")
-        return {"classification": default, "owner": "unknown", "contains_external_content": False, "unknown": True}
+        if info is None:
+            default = self.current().get("defaults", {}).get("unknown_resource_classification", "Internal")
+            info = {"classification": default, "owner": "unknown", "contains_external_content": False, "unknown": True}
+        override = self._override(resource)
+        if override:  # reclassified by policy ("X is Restricted from now on"), on top of the catalogue
+            info = {**info, **override, "unknown": False}
+        return info
+
+    def _override(self, resource: str) -> dict:
+        overrides = self.current().get("classification_overrides") or {}
+        for pattern in sorted(overrides, key=lambda p: ("*" in p or "?" in p, -len(p))):  # exact names first
+            if fnmatch.fnmatch(resource, pattern):
+                value = overrides[pattern]
+                return dict(value) if isinstance(value, dict) else {"classification": value}
+        return {}
+
+    def thresholds(self, tool: str, agent: str) -> list[dict]:
+        out = []
+        for rule in self.current().get("approval_thresholds") or []:
+            agents = rule.get("agents")
+            if fnmatch.fnmatch(tool, rule["tool"]) and (agents is None or any(fnmatch.fnmatch(agent, a) for a in agents)):
+                out.append(rule)
+        return out
 
     def level(self, resource: str) -> int:
         return LEVELS.get(self.resource_info(resource).get("classification", "Internal"), 1)
