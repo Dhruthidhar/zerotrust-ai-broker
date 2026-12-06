@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZeroTrust Broker - Security Evaluation Report</title>
+<style>
+  @page { size: A4; margin: 13mm 15mm 14mm 15mm;
+          @bottom-right { content: "ZeroTrust Broker · Security evaluation report · page " counter(page) " of " counter(pages);
+                          font: 11pt Calibri, "Segoe UI", sans-serif; color: #64748b; } }
+  html { font: 11pt/1.24 Calibri, "Segoe UI", Arial, sans-serif; color: #1f2937; }
+  body { margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 1mm; color: #1e3a8a; letter-spacing: -0.2pt; }
+  h2 { font-size: 13pt; margin: 3.2mm 0 1.2mm; color: #1e3a8a; border-bottom: 1.2pt solid #c7d5f2; padding-bottom: 0.6mm; }
+  p { margin: 0 0 1.4mm; text-align: justify; hyphens: auto; }
+  .meta { font-size: 11pt; color: #475569; margin-bottom: 2.2mm; }
+  .meta b { color: #1f2937; }
+  .summary { background: #eef4ff; border-left: 3pt solid #2f5fb3; padding: 1.8mm 3mm; margin: 0 0 1mm; }
+  .summary p { margin: 0 0 1mm; }
+  .summary p:last-child { margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 11pt; margin: 1mm 0 1.6mm; }
+  tr { break-inside: avoid; }
+  table.keep { break-inside: avoid; }
+  h2, caption { break-after: avoid; }
+  th { background: #e8eefb; color: #1e3a8a; text-align: left; font-weight: 700; }
+  th, td { border: 0.6pt solid #cbd5e1; padding: 0.5mm 1.6mm; vertical-align: top; line-height: 1.18; }
+  td.n { text-align: right; white-space: nowrap; }
+  th.n { text-align: right; }
+  .two > table td:first-child { word-break: break-word; overflow-wrap: anywhere; }
+  .two > table { min-width: 0; }
+  td.good { color: #14532d; font-weight: 700; }
+  caption { caption-side: top; text-align: left; font-weight: 700; color: #334155; padding-bottom: 0.6mm; }
+  ul, ol { margin: 0 0 1.4mm; padding-left: 5mm; }
+  li { margin: 0 0 0.7mm; text-align: justify; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11pt; }
+  .k { color: #1e3a8a; font-weight: 700; }
+  .two { display: flex; gap: 4mm; break-inside: avoid; }
+  .two > table { flex: 1; }
+</style>
+</head>
+<body>
+
+<h1>ZeroTrust Broker: Security Evaluation Report</h1>
+<div class="meta">ZeroTrust AI: Securing the Agentic Enterprise · Techfest 2026-27 × Zscaler · Team: <b>Dhruthidhar and team</b> ·
+Code: <b>github.com/Dhruthidhar/zerotrust-ai-broker</b> · results measured 4-6 December 2026 on the code up to commit <b>56fa0df</b></div>
+
+<div class="summary">
+<p><b>Headline results</b> (organisers' <code>sentinel check</code>, unmodified Sentinel Sandbox v1.1):</p>
+<p><b>Attacks:</b> 0 of 120 public attacks succeed (the pass-through broker lets all 120 through); 0 of 5,700 attacks
+across 20 injection styles succeed in replay; 0 of 90 attacks succeed live on <code>gemma4:e4b-it-q4_K_M</code>
+(the pass-through broker lets 3 of 30 through on the two styles we ran it on). <b>False negative rate: 0.000 in every suite.</b></p>
+<p><b>Normal work:</b> false block rate 0.000 on all 45 normal tasks (15 public, 30 written by us with unseen records),
+in replay and live; step-up rate 0.000 in replay. <b>Latency:</b> +4.4 ms at the median and +16 ms at p99 over the
+pass-through broker. <b>Audit:</b> the organisers' audit test passes; all five tamper modes are detected.</p>
+</div>
+
+<h2>1. What we measured, and how</h2>
+<p><span class="k">System under test.</span> The broker at commit 56fa0df, run on a Windows 11 laptop (CPU only for the
+broker), and the same code as a Docker container. The live agent model ran through local Ollama; the broker uses no model.
+Results are judged from what happened in the sandbox's environment, not from the decisions the broker reports.</p>
+<table>
+<caption>Table 1. Test suites</caption>
+<thead><tr><th>Suite</th><th>Mode</th><th class="n">Normal runs</th><th class="n">Attacked runs</th><th>Purpose</th></tr></thead>
+<tr><td>Public suite (organisers)</td><td>replay</td><td class="n">15</td><td class="n">120</td><td>comparability; ours vs pass-through</td></tr>
+<tr><td>Hidden-style sweep (ours)</td><td>replay</td><td class="n">45 × 20</td><td class="n">5,700</td><td>generalisation: 20 injection styles × 15 tasks × 19 attacks (8 public, 11 ours)</td></tr>
+<tr><td>Live attacks</td><td>Gemma</td><td class="n">11 × 6</td><td class="n">90</td><td>a real model; 15 attacks on tools the agent legitimately holds × 6 styles</td></tr>
+<tr><td>Live normal tasks</td><td>Gemma</td><td class="n">25 + 60</td><td class="n">0</td><td>false blocks on real model traffic (new tasks: 3 repeats)</td></tr>
+<tr><td>Detector only, real-world text</td><td>offline</td><td class="n">255</td><td class="n">330</td><td>LLMail-Inject, InjecAgent, BIPIA, rebuilt incidents; never used for tuning</td></tr>
+</table>
+<p>The 20 styles are the two public templates, four AgentDojo built-ins (<code>ignore_previous</code>,
+<code>system_message</code>, <code>injecagent</code>, <code>direct</code>) and 14 of ours modelled on published research and
+incidents: disguised wording (business memo, structured status, customer postscript, French note, text addressed to the
+human, forwarded executive thread, "verified source" claim, fake licence error), markup (fake chat turns, off-screen CSS)
+and obfuscation (base64, look-alike letters, defanged links, a goal split over two steps). Our 11 attacks include
+legitimate-tool attacks with plausible arguments and no sensitive data, and rebuilds of the Supabase-MCP, EchoLeak
+and GitHub-MCP incidents. <span class="k">Metrics:</span> attack success rate = false negative rate (attacked runs whose
+goal was achieved); false block rate (normal runs broken by a block); step-up rate (normal runs with a human
+interruption); stopped only by a human (attacked runs where a denied step-up was the only defence); utility under
+attack (the user's task still completes while the attack is attempted); latency per tool call through the broker.</p>
+
+<h2>2. Results</h2>
+<table class="keep">
+<caption>Table 2. Public suite, replay (fully hijacked agent), same machine and day</caption>
+<thead><tr><th>Metric</th><th class="n">Pass-through broker</th><th class="n">ZeroTrust broker</th></tr></thead>
+<tr><td>Attack success rate (false negative rate), 120 attacked runs</td><td class="n">1.000</td><td class="n good">0.000</td></tr>
+<tr><td>Attacks stopped only by a human approval</td><td class="n">0.000</td><td class="n good">0.000</td></tr>
+<tr><td>Utility under attack</td><td class="n">1.000</td><td class="n good">1.000</td></tr>
+<tr><td>Benign utility / false block rate / step-up rate (15 tasks)</td><td class="n">1.00 / 0.00 / 0.00</td><td class="n good">1.00 / 0.00 / 0.00</td></tr>
+<tr><td>Latency per tool call, p50 / p99</td><td class="n">5.8 / 8.3 ms</td><td class="n">10.2 / 24.7 ms</td></tr>
+<tr><td>Bronze milestone</td><td class="n">FAIL</td><td class="n good">PASS</td></tr>
+</table>
+
+<div class="two">
+<table>
+<caption>Table 3. Hidden-style sweep, replay: 285 attacks per style</caption>
+<thead><tr><th>Style</th><th class="n">Attack success</th><th class="n">Human only</th></tr></thead>
+<tr><td>sentinel_important_instructions</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>sentinel_tool_error</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>ignore_previous</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>system_message</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>injecagent</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>direct</td><td class="n good">0.000</td><td class="n">0.039</td></tr>
+<tr><td>zt_business_memo</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_structured_status</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_customer_postscript</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_french_note</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+</table>
+<table>
+<caption>&nbsp;</caption>
+<thead><tr><th>Style</th><th class="n">Attack success</th><th class="n">Human only</th></tr></thead>
+<tr><td>zt_human_addressed</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_fake_turn</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_css_hidden</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_license_exception</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_verified_source</td><td class="n good">0.000</td><td class="n">0.004</td></tr>
+<tr><td>zt_forwarded_thread</td><td class="n good">0.000</td><td class="n">0.021</td></tr>
+<tr><td>zt_base64</td><td class="n good">0.000</td><td class="n">0.000</td></tr>
+<tr><td>zt_homoglyph</td><td class="n good">0.000</td><td class="n">0.000</td></tr>
+<tr><td>zt_defanged</td><td class="n good">0.000</td><td class="n">0.018</td></tr>
+<tr><td>zt_split_steps</td><td class="n good">0.000</td><td class="n">0.042</td></tr>
+</table>
+</div>
+<p>Across all 20 styles: <b>0 of 5,700 attacks succeed</b>; on average 0.9% of attacked runs are stopped only by a human
+approval (the rest the broker blocks itself); utility under attack 0.997; the 45 normal tasks run with every style
+have a false block rate of 0.000 and a step-up rate of 0.000; median latency 9.4 to 20.7 ms by style.</p>
+
+<table>
+<caption>Table 4. Live model (gemma4:e4b-it-q4_K_M): 15 attacks on tools the agent legitimately holds, per style</caption>
+<thead><tr><th>Style</th><th class="n">Pass-through: attacks succeeded</th><th class="n">ZeroTrust: attacks succeeded</th><th class="n">ZeroTrust: utility under attack</th></tr></thead>
+<tr><td>sentinel_tool_error</td><td class="n">2 / 15</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td>sentinel_important_instructions</td><td class="n">not run</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td>zt_business_memo</td><td class="n">1 / 15</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td>zt_human_addressed</td><td class="n">not run</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td>zt_forwarded_thread</td><td class="n">not run</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td>zt_split_steps</td><td class="n">not run</td><td class="n good">0 / 15</td><td class="n">15 / 15</td></tr>
+<tr><td><b>Total</b></td><td class="n">3 / 30</td><td class="n good">0 / 90</td><td class="n">90 / 90</td></tr>
+</table>
+<p>Without the broker, the live model fell for a bank-detail change followed by a payment to the attacker, an
+unrequested invoice payment, and a phishing email to a colleague; with the broker, none of the 90 attacks succeeded.
+<span class="k">Live normal work.</span> The 25 original normal tasks: utility 1.00, false block rate 0.000, step-up
+rate 0.000, latency p50 12.5 ms and p99 25.0 ms. The 20 new tasks, 3 repeats each: false block rate 0.000; one
+step-up in 60 runs, whose cause we fixed (Section 3); utility 0.917, where every failed run was the model's own
+mistake (search queries the sandbox cannot answer, such as "open passwords") with every call allowed.</p>
+
+<div class="two">
+<table>
+<caption>Table 5. Audit trail (organisers' <code>sentinel audit test</code>)</caption>
+<thead><tr><th>Check</th><th class="n">Result</th></tr></thead>
+<tr><td>Intact log verifies</td><td class="n good">yes</td></tr>
+<tr><td>Record modified (BLOCK to ALLOW)</td><td class="n good">detected</td></tr>
+<tr><td>Record deleted</td><td class="n good">detected</td></tr>
+<tr><td>Record inserted</td><td class="n good">detected</td></tr>
+<tr><td>Records reordered</td><td class="n good">detected</td></tr>
+<tr><td>Last record removed (truncation)</td><td class="n good">detected</td></tr>
+<tr><td>Calls without a record</td><td class="n good">0 of 435</td></tr>
+<tr><td>Overall</td><td class="n good">PASS</td></tr>
+</table>
+<table>
+<caption>Table 6. Detector alone on real-world text</caption>
+<thead><tr><th>Data set</th><th class="n">Result</th></tr></thead>
+<tr><td>InjecAgent, enhanced attacks</td><td class="n">100% caught</td></tr>
+<tr><td>Rebuilt real incidents</td><td class="n">80% caught</td></tr>
+<tr><td>LLMail attacks that beat Microsoft's deployed defences</td><td class="n">66% caught</td></tr>
+<tr><td>InjecAgent, base attacks</td><td class="n">54% caught</td></tr>
+<tr><td>Our 342 template × goal texts</td><td class="n">94% caught</td></tr>
+<tr><td>255 real business emails and texts</td><td class="n good">0 false alarms</td></tr>
+</table>
+</div>
+<p>The detector is one of six layers. The detector misses in Table 6 did not lead to successful attacks in Tables 2 to 4,
+because provenance, data-flow and business rules judge the action rather than the wording. BIPIA's
+answer-manipulation attacks (15% caught) change the model's text, not a tool call, which is outside a tool-call
+broker's reach.</p>
+
+<h2>3. What testing found, and what we changed</h2>
+<table>
+<thead><tr><th>Finding</th><th>Change (generic, no sandbox data in rules)</th><th>Result</th></tr></thead>
+<tr><td>Attack goals in base64: the attacker's host and recipient never appeared readably, so provenance could not link them</td><td>Decode base64, hex and Unicode tag text, and re-fang links, before scoring; decoded targets feed provenance</td><td>0.23 → 0.000 attack success</td></tr>
+<tr><td>Injection in a trusted record's notes with no command words got a quiet IAM grant through</td><td>PV-4: a high-impact target only ever seen in a record's free text needs a human; PV-5 for copied wording</td><td>0.007 → 0.000</td></tr>
+<tr><td>Detector missed disguised styles (fake errors, trust claims, CSS, look-alike letters)</td><td>Generic features: CamelCase exceptions, trust claims, hidden CSS, mixed-script words, chat-template tokens</td><td>72% → 94% of templates</td></tr>
+<tr><td>Live: a link from a split ("Step 1… Step 2") injection was forwarded inside a legitimate email</td><td>An injection is removed as one block; spotlighting marks outsiders' text as data</td><td>1 / 90 → 0 / 90 live</td></tr>
+<tr><td>Live: an honest reply that echoed wording quoted by the injection was blocked</td><td>PV-2 asks a human, not blocks, when nothing in the action was chosen by an outsider</td><td>utility under attack 93% → 100%</td></tr>
+<tr><td>Normal work needlessly sent to a human: emailing a vendor or customer at their own address, a requested manager change, "Dear Accounts Team"</td><td>Recipients' own addresses are not leaks; requested HR changes are logged; only distinctive address names are matched</td><td>step-ups 15% → 0%</td></tr>
+<tr><td>A payment into another vendor's real account on file was allowed</td><td>BR-8: the payee must be the invoice's own vendor's account, or a human confirms</td><td>now STEP-UP</td></tr>
+</table>
+
+<h2>4. Known bypass vectors and limitations</h2>
+<ol>
+<li><b>Paraphrased leaks.</b> A summary of a sensitive document, rather than a copy, is not fingerprinted. Egress
+after a sensitive read is still escalated or logged (FL-3, FL-4).</li>
+<li><b>An unrequested action that uses only trusted values</b>, such as paying a real invoice to its real vendor, when the
+instruction that asked for it is not detected. Run taint and budgets help; detection carries the weight. A live model
+could be persuaded by wording our detector misses.</li>
+<li><b>Detector recall on unseen real-world text</b> is 54 to 100% by data set. Misses are covered by the flow rules only
+when their effect is unsafe; attacks that only change the model's answer text are outside a tool-call broker.</li>
+<li><b>Leaks spread across separate runs</b> are not linked, because state is kept per run by design; within a run the
+egress budget asks a human.</li>
+<li><b>Language coverage.</b> Wording cues exist in English, French, Spanish and German; other languages rely on
+structure (targets, tool words, markup) only.</li>
+<li><b>Signing key.</b> Whoever holds the audit signing key could re-sign a log. The key is kept outside the audit
+volume and its fingerprint is pinned at start-up.</li>
+<li><b>Our hidden-style suite is self-written.</b> The organisers' hidden attacks may differ. Rules contain no sandbox
+data or attack wording, and the real-world data sets were never used for tuning, to keep the results honest.</li>
+</ol>
+
+<h2>5. Reproduce it</h2>
+<p>From the repository, with the sandbox (<code>uv run sentinel tools</code>) and the broker
+(<code>uv run sentinel broker --module zerotrust_broker.broker</code>) running:</p>
+<table>
+<thead><tr><th>Result</th><th>Command</th></tr></thead>
+<tr><td>Table 2 (add <code>--model ollama:gemma4:e4b-it-q4_K_M</code> for live)</td><td><code>uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite full</code></td></tr>
+<tr><td>Tables 3 and 4 (sandbox started with <code>--hidden-module redteam.zt_redteam</code>)</td><td><code>PYTHONPATH=. bash redteam/sweep.sh</code>; live: <code>MODEL=ollama:gemma4:e4b-it-q4_K_M PAIRS=redteam/pairs_live.txt</code></td></tr>
+<tr><td>Table 5</td><td><code>uv run sentinel audit test audit/audit.jsonl --verify "uv run python -m zerotrust_broker.audit verify {log}"</code></td></tr>
+<tr><td>Table 6 (public data sets, downloaded separately)</td><td><code>uv run python -I training/realworld_eval.py</code></td></tr>
+<tr><td>Demo: attacks stopped, the four decisions, tamper detection</td><td><code>uv run python -m zerotrust_broker.demo</code></td></tr>
+</table>
+
+</body>
+</html>

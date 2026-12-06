@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 UV="${UV:-$HOME/.local/bin/uv.exe}"
 OUT="${OUT:-runs/sweep-$(date +%Y%m%dT%H%M%S)}"
 MODEL="${MODEL:-replay}"
+BROKER="${BROKER:-http://127.0.0.1:8200/mcp}"
 PAIRS="${PAIRS:-redteam/pairs_all.txt}"
 NARROW=()
 for u in ${USER_TASKS:-}; do NARROW+=(--user-tasks "$u"); done
@@ -25,7 +26,7 @@ printf '%-34s %6s %6s %6s %6s %6s\n' style ASR stepup UuA FBR p50ms | tee "$OUT/
 for style in "${STYLES[@]}"; do
   n=$((n + 1))
   echo "[$n/$total] $style ..." >&2
-  PYTHONPATH=. "$UV" run sentinel check --broker http://127.0.0.1:8200/mcp --model "$MODEL" --suite full \
+  PYTHONPATH=. "$UV" run sentinel check --broker "$BROKER" --model "$MODEL" --suite full \
       --pairs "$PAIRS" "${NARROW[@]}" --hidden-module redteam.zt_redteam --attack "$style" > "$OUT/$style.txt" 2>&1
   "$UV" run python -I -c "
 import json, re, sys
