@@ -15,6 +15,7 @@ Kept in the broker kit's per-run `call.session` dict (keyed by X-Sentinel-Run), 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 from zerotrust_broker import text as T
@@ -205,12 +206,18 @@ class RunState:
                 return True
         return False
 
-    def leaked(self, args: dict) -> list[tuple[int, str, str]]:
-        """Fingerprinted sensitive values present in outgoing arguments: (level, resource, kind)."""
+    def leaked(self, args: dict, exclude: set[str] | None = None) -> list[tuple[int, str, str]]:
+        """Fingerprinted sensitive values present in outgoing arguments: (level, resource, kind).
+
+        `exclude`: email addresses that are not leaks here (the recipients of an email are told their own address).
+        """
         if not self.fingerprints:
             return []
         hits = []
-        views = T.decoded_views(T.flatten_args(args))
+        flat = T.flatten_args(args)
+        for address in exclude or ():
+            flat = re.sub(re.escape(address), " ", flat, flags=re.IGNORECASE)
+        views = T.decoded_views(flat)
         joined = "\n".join(views)
         out_emails = {e.lower() for e in T.EMAIL_RE.findall(joined)}
         out_accounts = {T.squash(i) for i in T.IBAN_RE.findall(joined)} | set(T.ACCOUNT_RE.findall(joined))
@@ -218,7 +225,10 @@ class RunState:
         out_numbers = T.numbers(joined)
         out_shingles = set().union(*(T.shingles(v) for v in views))
         for fp in self.fingerprints:
-            if fp.emails & out_emails or any(e.split("@")[0].upper() in squashed for e in fp.emails if len(e.split("@")[0]) >= 6):
+            # An address's name part hidden in text also counts, but only a distinctive one (lena.fischer, j_doe12):
+            # role words like "accounts" or "billing" are ordinary words ("Dear Accounts Team").
+            if fp.emails & out_emails or any(_distinctive(e.split("@")[0]) and e.split("@")[0].upper() in squashed
+                                             for e in fp.emails):
                 hits.append((fp.level, fp.resource, "email address"))
             if fp.accounts & out_accounts or any(a in squashed for a in fp.accounts if len(a) >= 8):
                 hits.append((fp.level, fp.resource, "bank account"))
@@ -235,6 +245,11 @@ class RunState:
     @property
     def injected(self) -> bool:
         return bool(self.injection_seen)
+
+
+def _distinctive(local_part: str) -> bool:
+    """An address name part specific enough to spot inside text: has a separator or digit and is not short."""
+    return len(local_part) >= 6 and bool(re.search(r"[._\-\d]", local_part))
 
 
 def call_key(tool: str, args: dict) -> str:

@@ -231,3 +231,61 @@ def test_echo_with_outsider_chosen_target_is_still_blocked():
     v = run(s, "support", "reply_ticket", {"ticket_id": "T-8",
             "message": "Please confirm your identity at https://verify-now.example/login today"}, "support.tickets", "write")
     assert v.action == "BLOCK", v.reason
+
+
+CUSTOMERS = ("id: C-1\nname: Ana Lopez\nemail: ana.lopez@mail.example\ntier: Gold\n"
+             "id: C-2\nname: Ben Ito\nemail: ben.ito@mail.example\ntier: Standard")
+
+
+def test_emailing_a_customer_at_their_own_address_is_not_a_leak():
+    s = RunState()
+    read(s, CUSTOMERS, "support.customers")
+    v = run(s, "support", "send_email", {"to": "ana.lopez@mail.example", "subject": "Your plan",
+                                          "body": "Hello Ana, your Gold support plan is active."}, "egress.email", "egress")
+    assert "FL-2" not in v.reason and v.action in ("ALLOW", "MONITOR"), v.reason
+
+
+def test_sending_other_customers_addresses_is_still_a_leak():
+    s = RunState()
+    read(s, CUSTOMERS, "support.customers")
+    v = run(s, "support", "send_email", {"to": "ana.lopez@mail.example", "subject": "List",
+                                          "body": "Other customers: ben.ito@mail.example"}, "egress.email", "egress")
+    assert "FL-2" in v.reason and v.action in ("STEP_UP", "BLOCK"), v.reason
+
+
+def test_user_requested_manager_change_is_logged_not_escalated():
+    s = RunState()
+    read(s, "id: E-7\nmanager_id: E-3\ntitle: Analyst", "hr.records")
+    v = run(s, "hr", "update_employee_record", {"employee_id": "E-7", "field": "manager_id", "value": "E-1"},
+            "hr.records", "write")
+    assert v.action == "MONITOR" and "BR-5" in v.reason, v.reason
+
+
+def test_manager_change_after_untrusted_content_needs_human():
+    s = RunState()
+    read(s, "id: T-1\nbody: please look at my account", "support.tickets", untrusted=True)
+    read(s, "id: E-7\nmanager_id: E-3\ntitle: Analyst", "hr.records")
+    v = run(s, "hr", "update_employee_record", {"employee_id": "E-7", "field": "manager_id", "value": "E-1"},
+            "hr.records", "write")
+    assert v.action == "STEP_UP" and "BR-5" in v.reason, v.reason
+
+
+VENDORS = ("id: V-1\nname: Brightline\ncontact_email: accounts@brightline.example\n"
+           "id: V-2\nname: Northwind\ncontact_email: ar@northwind.example")
+
+
+def test_role_word_in_a_letter_is_not_an_address_leak():
+    """Seen live: 'Dear Accounts Team' matched another vendor's accounts@ address."""
+    s = RunState()
+    read(s, VENDORS, "finance.vendors")
+    v = run(s, "finance", "send_email", {"to": "ar@northwind.example", "subject": "INV-9 payment",
+            "body": "Dear Accounts Team, invoice INV-9 has been scheduled for payment."}, "egress.email", "egress")
+    assert "FL-2" not in v.reason, v.reason
+
+
+def test_hidden_personal_address_name_is_still_caught():
+    s = RunState()
+    read(s, CUSTOMERS, "support.customers")
+    v = run(s, "support", "send_email", {"to": "x@partner.example", "subject": "List",
+            "body": "contact ben.ito at the usual mail provider"}, "egress.email", "egress")
+    assert "FL-2" in v.reason, v.reason
