@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZeroTrust Broker - Architecture Diagram</title>
+<style>
+  @page { size: A4 landscape; margin: 8mm 10mm 8mm 10mm; }
+  html { font: 11pt/1.25 Calibri, "Segoe UI", Arial, sans-serif; color: #1f2937; }
+  body { margin: 0; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.2pt solid #c7d5f2; padding-bottom: 1mm; margin-bottom: 2mm; }
+  h1 { font-size: 16pt; margin: 0; color: #1e3a8a; }
+  .meta { font-size: 11pt; color: #475569; }
+  img { display: block; height: 158mm; width: auto; max-width: 100%; margin: 0 auto; }
+  .cap { font-size: 11pt; color: #334155; margin-top: 1.5mm; }
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>ZeroTrust Broker: architecture</h1>
+  <div class="meta">Techfest 2026-27 × Zscaler · ZeroTrust AI · Dhruthidhar and team · github.com/Dhruthidhar/zerotrust-ai-broker</div>
+</div>
+<img src="architecture.svg" alt="ZeroTrust broker architecture: agents, broker, enterprise tools, trust boundaries and data flows">
+<div class="cap"><b>Where the broker sits:</b> between the five AI agents and the enterprise tools; it is the only component that
+holds the tools' credential. <b>Data flows:</b> every call passes <b>decide()</b> before it reaches a tool, and every result passes
+<b>inspect()</b> before the agent reads it; step-ups go to a human approver; every decision goes to the signed audit log.
+<b>Trust boundaries:</b> TB1 agent → broker, TB2 broker → tools, TB3 outsiders' text → agent, TB4 company → outside.</div>
+</body>
+</html>

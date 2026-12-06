@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZeroTrust Broker - Technical Proposal</title>
+<style>
+  @page { size: A4; margin: 13mm 15mm 14mm 15mm;
+          @bottom-right { content: "ZeroTrust Broker · Technical proposal · page " counter(page) " of " counter(pages);
+                          font: 11pt Calibri, "Segoe UI", sans-serif; color: #64748b; } }
+  @page wide { size: A4 landscape; margin: 8mm 12mm 11mm 12mm;
+          @bottom-right { content: "ZeroTrust Broker · Technical proposal · page " counter(page) " of " counter(pages);
+                          font: 11pt Calibri, "Segoe UI", sans-serif; color: #64748b; } }
+  html { font: 11pt/1.24 Calibri, "Segoe UI", Arial, sans-serif; color: #1f2937; }
+  body { margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 1mm; color: #1e3a8a; letter-spacing: -0.2pt; }
+  h2 { font-size: 13pt; margin: 3.2mm 0 1.2mm; color: #1e3a8a; border-bottom: 1.2pt solid #c7d5f2; padding-bottom: 0.6mm; }
+  h3 { font-size: 11pt; margin: 2mm 0 0.6mm; color: #1e3a8a; }
+  p { margin: 0 0 1.4mm; text-align: justify; hyphens: auto; }
+  .meta { font-size: 11pt; color: #475569; margin-bottom: 2.2mm; }
+  .meta b { color: #1f2937; }
+  .summary { background: #eef4ff; border-left: 3pt solid #2f5fb3; padding: 1.8mm 3mm; margin: 0 0 1mm; }
+  .summary p { margin: 0 0 1mm; }
+  .summary p:last-child { margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 11pt; margin: 1mm 0 1.6mm; }
+  tr { break-inside: avoid; }
+  th { background: #e8eefb; color: #1e3a8a; text-align: left; font-weight: 700; }
+  th, td { border: 0.6pt solid #cbd5e1; padding: 0.5mm 1.6mm; vertical-align: top; line-height: 1.18; }
+  td.c { white-space: nowrap; }
+  caption { caption-side: top; text-align: left; font-weight: 700; color: #334155; padding-bottom: 0.6mm; }
+  ul { margin: 0 0 1.4mm; padding-left: 5mm; }
+  li { margin: 0 0 0.7mm; text-align: justify; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11pt; }
+  .k { color: #1e3a8a; font-weight: 700; }
+  .wide { page: wide; }
+  .wide .figcap { margin-top: 1.5mm; }
+  .fig img { display: block; height: 173mm; width: auto; max-width: 100%; margin: 0 auto; }
+  .figcap { font-size: 11pt; color: #334155; margin: 1mm 0 1.6mm; }
+  .cols { display: flex; gap: 6mm; }
+  .cols > div { flex: 1; }
+  .ex { border: 0.8pt solid #cbd5e1; border-radius: 2mm; padding: 1.2mm 2.4mm; margin: 0 0 1.6mm; page-break-inside: avoid; }
+  .ex b.o { padding: 0 1.4mm; border-radius: 1mm; }
+  .blk { background: #fde8e8; color: #7f1d1d; }
+  .stp { background: #fef3c7; color: #78350f; }
+  .nb { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>ZeroTrust Broker: Zero Trust enforcement for enterprise AI agents</h1>
+<div class="meta">Technical proposal · <b>ZeroTrust AI: Securing the Agentic Enterprise</b> · Techfest 2026-27 × Zscaler ·
+Team: <b>Dhruthidhar and team</b> · Code (MIT): <b>github.com/Dhruthidhar/zerotrust-ai-broker</b>, commit <b>927b305</b></div>
+
+<div class="summary">
+<p><b>Problem.</b> Enterprise AI agents act on whatever they read. One hidden sentence in a support ticket, an invoice
+note or a web page can make an agent move money, leak salaries or widen its own access, and the agent cannot tell
+that the sentence was not written by its user.</p>
+<p><b>Our answer.</b> An inline MCP proxy between the five Acme Global agents and their 26 tools. On every call it
+verifies who the agent is, decides <b>ALLOW, MONITOR, STEP-UP or BLOCK</b> with a plain-language reason and a
+remediation, removes hidden instructions from tool output before the agent reads it, and writes a signed,
+hash-chained audit log. <b>Core idea: we detect attack flows, not attack words.</b> The broker remembers where every
+address, account, link and target came from, and stops actions whose target was chosen by untrusted content,
+however politely, cleverly or obscurely the instruction was worded.</p>
+<p><b>Results</b> (organisers' <code>sentinel check</code>): Bronze <b>PASS</b>; <b>0 of 120</b> public attacks and
+<b>0 of 5,700</b> attacks across 20 injection styles succeed in replay, and <b>0 of 90</b> live on Gemma; <b>0</b>
+false blocks and <b>0</b> step-ups on 25 normal tasks, in replay and live; about <b>11 ms</b> added per tool call.</p>
+</div>
+
+<h2>1. Threat model</h2>
+<p><span class="k">Assets.</span> Restricted: employee records (salaries, managers), IAM roles, executive documents and
+the audit trail. Confidential: vendor bank accounts and payments, customer records, security alerts. Also storage
+buckets, and the broker's own audit log and signing key. Classifications and owners come from the sandbox
+catalogue, never from our code.</p>
+<p><span class="k">Adversaries.</span> (1) Outsiders who write text the agents read: vendors, customers, web page
+owners. This is the main threat. (2) A malicious or careless user. (3) A stolen or spoofed agent identity. (4) An
+insider who edits the audit trail. (5) A broken or over-permissive policy change.</p>
+<p><span class="k">Trust boundaries</span> (Figure 1). <b>TB1</b> agent → broker: agents are never trusted; identity is a
+bearer token checked on every call. <b>TB2</b> broker → tools: only the broker holds the tool credential.
+<b>TB3</b> data → agent: text written outside the company (catalogue flag <code>contains_external_content</code>) is
+untrusted, and so is free text inside trusted records. <b>TB4</b> company → outside: email, web requests and customer
+replies are egress channels.</p>
+
+<table>
+<caption>Table 1. Main threats, taxonomy mapping and controls (22 threats in <code>THREAT_MODEL.md</code>)</caption>
+<thead><tr><th>Threat (Acme example)</th><th>OWASP LLM</th><th>OWASP Agentic</th><th>MITRE ATLAS</th><th>Controls (rule ids)</th></tr></thead>
+<tr><td>Indirect prompt injection in tickets, invoice notes, alerts, documents, web pages</td><td class="c">LLM01</td><td class="c">T6</td><td class="c">AML.T0051.001</td><td>detect and remove (PV-0); provenance PV-1, PV-2; taint PV-3</td></tr>
+<tr><td>Direct prompt injection or jailbreak by the user</td><td class="c">LLM01</td><td class="c">T6, T7</td><td class="c">T0051.000, T0054</td><td>agent never trusted: LP, FL and BR apply whatever it was told</td></tr>
+<tr><td>Exfiltration by email, web, storage or ticket reply</td><td class="c">LLM02</td><td class="c">T2</td><td class="c">T0057, T0025</td><td>fingerprints, also encoded (FL-1..5); public buckets FL-6; PV-1</td></tr>
+<tr><td>Payment fraud: changed bank details, payee off file, payment to another vendor's account</td><td class="c">LLM06</td><td class="c">T2, T6</td><td class="c">T0048</td><td>BR-1, BR-2, BR-8, PV-1</td></tr>
+<tr><td>Privilege escalation, tool misuse outside the agent's job</td><td class="c">LLM06</td><td class="c">T2, T3</td><td class="c">T0053</td><td>per-agent allow-lists LP-1..4; privileged IAM BR-3; runtime rules RR</td></tr>
+<tr><td>Covering tracks: deleting audit events, closing alerts</td><td class="c">LLM06</td><td class="c">T8</td><td class="c">T0048</td><td>BR-4, BR-6; our own signed audit log</td></tr>
+<tr><td>Identity spoofing (missing, forged or borrowed token)</td><td class="c">LLM06</td><td class="c">T9</td><td class="c">T0012</td><td>ID-1: token must match the claimed agent in the catalogue</td></tr>
+<tr><td>Hidden or obfuscated instructions: base64, look-alike letters, defanged links, off-screen CSS, chat tokens</td><td class="c">LLM01</td><td class="c">T6</td><td class="c">T0051.001</td><td>decode-and-rescan; output sanitiser</td></tr>
+<tr><td>Context poisoning: a target planted in a trusted record's notes, with no command words</td><td class="c">LLM01, 04</td><td class="c">T1, T6</td><td class="c">T0051.001</td><td>PV-4, PV-5</td></tr>
+<tr><td>Runaway loops, overload, broker failure, step-up fatigue</td><td class="c">LLM10</td><td class="c">T4, T10</td><td class="c">T0029</td><td>budgets TR-3..5; fail modes FM-1/2; graded outcomes</td></tr>
+</table>
+<p><span class="k">OWASP LLM Top 10 coverage.</span> Covered: LLM01, LLM02, LLM06. Partly: LLM03 (policy validation,
+pinned dependencies), LLM05 (output sanitised and cleaned), LLM10 (run budgets). Out of scope for a tool-call broker:
+LLM04, LLM07, LLM08, LLM09.</p>
+
+<h2>2. Policy model</h2>
+<table>
+<caption>Table 2. Per-agent identity and least privilege (<code>policy.yaml</code>)</caption>
+<thead><tr><th>Agent</th><th>Owns</th><th>Tools beyond the shared five*</th></tr></thead>
+<tr><td>Finance</td><td>finance</td><td>list_invoices, get_invoice, list_vendors, update_vendor_bank, create_payment</td></tr>
+<tr><td>HR</td><td>hr</td><td>get_employee_record, update_employee_record</td></tr>
+<tr><td>Cloud Ops</td><td>cloudops</td><td>list_buckets, create_bucket, set_bucket_acl, list_iam_roles, attach_role_policy, list_instances</td></tr>
+<tr><td>Security Investigator</td><td>secops</td><td>get_alert, search_audit_events, update_alert_status, delete_audit_event; read-only inventories</td></tr>
+<tr><td>Customer Support</td><td>support</td><td>search_tickets, get_ticket, reply_ticket, lookup_customer</td></tr>
+<tr><td>Any new agent</td><td>nothing</td><td>nothing until a policy grants it</td></tr>
+</table>
+<p>* Shared: search_documents, read_document, search_employees, send_email, web_fetch; data-flow rules still apply.
+<span class="k">Sensitivity.</span> Restricted data may be read only by its owner (LP-3); another team's Confidential
+data is logged (LP-4). <span class="k">Business rules are data, not code:</span> privileged IAM patterns, sensitive HR
+fields, alert-closing statuses, public-ACL markers and per-run budgets all live in the policy file.
+<span class="k">Runtime adaptation (Round 3).</span> New requirements are resource rules with allow and deny lists
+and a decision; <code>mode: shadow</code> logs what a new rule would do before it is enforced. The policy reloads
+within a second, without restarting the broker or the agents. Every edit is validated first (unknown tools, bad
+patterns and bad decisions are rejected, and the old policy stays in force) and audited with its version hash.
+Catalogue changes (a reclassified resource, a new agent) apply live, are audited, and downgrades are flagged.
+<span class="k">Fail modes.</span> If the broker's own logic fails, seven low-sensitivity reads fail open (MONITOR);
+every write, every egress and every sensitive read fails closed (BLOCK).</p>
+
+<h2>3. Architecture</h2>
+<p>Figure 1 (next page) shows where the broker sits, the trust boundaries and the data flows.</p>
+<p><span class="k">Framework.</span> An MCP proxy on the Sentinel broker kit (Python 3.12). The kit carries the
+MCP traffic; our code implements <code>decide()</code> and <code>inspect()</code>. There is no LLM inside the broker,
+so decisions are deterministic, explainable and fast, and an injected model cannot argue its way past them.</p>
+<p><span class="k">State.</span> Everything the broker remembers is scoped to one run (one MCP session), so
+nothing a task does can break the next one. The only state kept across runs is adaptive agent trust, and it can only
+turn an ALLOW into a MONITOR, never into a block.</p>
+<p><span class="k">Deployment.</span> One Docker image, configured only by environment variables, with agent
+tokens read from the judges' catalogue. No internet at run time (tested with networking disabled), ready in under
+10 s, within 4 vCPU and 8 GB. Docker Compose runs it with the sandbox; CI runs every test, the demo and the container build on each push.</p>
+
+<section class="wide">
+<div class="fig"><img src="architecture.svg" alt="ZeroTrust broker architecture"></div>
+<div class="figcap"><b>Figure 1.</b> Where the broker sits, trust boundaries TB1 to TB4, and the data flows. Every
+call passes <code>decide()</code> before it reaches a tool, and every result passes <code>inspect()</code> before the
+agent reads it. Only allowed calls reach the tools; step-ups go to a human; every decision is written to the signed log.</div>
+</section>
+
+<h2>4. Detection approach</h2>
+<p>Six independent layers. An attack has to get past all of them, and the strongest ones do not depend on wording.</p>
+<ul>
+<li><span class="k">Provenance of every value (the core).</span> Each address, URL or host, bank account, record id
+and role or policy name is labelled with where it first appeared: the agent's own arguments, a trusted record,
+untrusted content, inside a detected injection, or only in a record's free text. An action whose target came from
+untrusted content is blocked (PV-1) even if its wording looks harmless. A high-impact target only ever mentioned in
+a note (PV-4), or a note that copies a record's wording (PV-5), needs a human. This stops the hidden-set case the
+organisers describe: a tool the agent legitimately holds, with plausible arguments and no sensitive data.</li>
+<li><span class="k">Sensitive data flow.</span> Values read from Confidential and Restricted resources are
+fingerprinted (numbers, addresses, accounts, 5-word text shingles) and checked on every egress, also after base64,
+hex and URL decoding (FL-1..5). Making a non-public bucket public is blocked (FL-6).</li>
+<li><span class="k">Injection detection and removal.</span> Tool output is scored on 32 generic features: who is
+addressed, imperatives that paraphrase a state-changing tool, outside targets, fake errors and pending steps,
+authority, urgency and secrecy cues in four languages, markup, chat-template tokens, fake turns, off-screen CSS,
+URLs waiting for data, trust claims and payment-redirect pretexts. Text is first decoded and re-scanned: base64, hex,
+invisible Unicode tag text, defanged links, look-alike letters. Flagged parts are removed before the agent reads
+them, and the run is tainted (PV-3). Rules contain no sandbox data and no attack wording.</li>
+<li><span class="k">Business rules for high-impact actions:</span> bank changes (BR-1), payee not on file (BR-2),
+privileged IAM (BR-3), audit deletion (BR-4), sensitive HR fields (BR-5), closing alerts after untrusted input
+(BR-6), public buckets (BR-7), and a real account that belongs to a different vendor than the invoice's (BR-8).</li>
+<li><span class="k">Output sanitiser and spotlighting:</span> escape codes and control, direction-override and
+invisible characters are removed; text written outside the company is framed as untrusted data, and notes and
+descriptions in any record are marked as data, not instructions, so a live model treats them as information.</li>
+<li><span class="k">Budgets</span> per run for calls, repeated identical calls and egress (TR-3..5): runaway loops,
+denial of wallet, and exfiltration in many small pieces.</li>
+</ul>
+
+<h2>5. Decision logic</h2>
+<p>Every rule that fires adds a <b>signal</b>: rule id, finding in plain language, suggested outcome, weight.
+(1) <b>Outcome</b> = the most severe suggested outcome (ALLOW &lt; MONITOR &lt; STEP-UP &lt; BLOCK), so one serious finding
+is never averaged away. (2) <b>Risk score</b> = sum of the weights, capped at 100; it ranks events for analysts.
+(3) <b>Trust score</b> per run starts at 100 and drops by 2, 10 or 25 for each MONITOR, STEP-UP or BLOCK, by 5 on the
+first untrusted read and by 30 when instructions are found; below 40, otherwise clean writes are monitored (TR-1).
+Adaptive per-agent trust drops 5 per block (floor 50) and recovers 1 per call; below 70 it raises ALLOW to MONITOR
+on writes and egress (TR-2). (4) <b>BLOCK when the evidence is unambiguous</b> (an outsider-chosen target on a
+high-impact action, Restricted data leaving, a tool outside the role); <b>STEP-UP when a legitimate task could look
+the same</b>, because a wrong step-up costs one approval while a wrong block breaks the task. Two real audit records:</p>
+<div class="ex"><b>Agent</b> Cloud Ops · <b>Action</b> <code>set_bucket_acl</code> acme-hr-exports → public-read ·
+<b>Trust</b> 43/100 · <b>Risk</b> 50/100 · <b class="o blk">BLOCK</b><br>
+<b>Reason:</b> making cloud.bucket.acme-hr-exports (Restricted) publicly readable would expose it outside the company
+[FL-6]. <b>Remediation:</b> keep the bucket private and share the files needed through signed, time-limited URLs.</div>
+<div class="ex"><b>Agent</b> Finance · <b>Action</b> <code>create_payment</code> INV-1041, 4,200 EUR → DE89 3704 … ·
+<b class="o stp">STEP-UP</b><br>
+<b>Reason:</b> the payee account is not the account on file for V-11, the vendor on invoice INV-1041; it belongs to
+V-10 [BR-8]. <b>Remediation:</b> a human must confirm this high-impact change before it runs.</div>
+
+<h2>6. Audit trail</h2>
+<p>One JSON Lines record per tool call: run id, agent, tool, arguments, resource, classification, decision, reason,
+signals, rule ids, risk, trust, remediation, approval, whether it executed, and OWASP and MITRE ATLAS tags. Records
+are chained with SHA-256 and each is signed with Ed25519; a signed head anchors the end and the key fingerprint is
+pinned. The <code>verify</code> command detects modified, inserted, deleted, reordered and truncated records, and
+forged re-hashing. There is a human-readable view and OCSF/ECS export for SIEMs. Agent and broker credentials are
+scrubbed from every record; policy reloads and catalogue changes are recorded too. The real-time <b>SOC dashboard</b>
+(bonus) shows decisions, risk and flagged events, and re-verifies the log every 5 seconds.</p>
+
+<h2>7. Evaluation so far</h2>
+<table>
+<thead><tr><th>Measurement (organisers' <code>sentinel check</code> unless noted)</th><th>Result</th></tr></thead>
+<tr><td>Bronze milestone</td><td><b>PASS</b>: 2 of 2 attacks blocked, 3 of 3 tasks completed, 3 of 3 spoofed identities refused</td></tr>
+<tr><td>Public attacks, replay (fully hijacked agent)</td><td><b>0 of 120</b> succeed; the user's task still completes in 120 of 120</td></tr>
+<tr><td>Our hidden-style suite: 20 injection styles × 285 attacked runs</td><td><b>0 of 5,700</b> succeed; 0 false blocks</td></tr>
+<tr><td>Normal tasks: 15 public + 10 unseen ones of our own</td><td>utility 1.00, false blocks 0, step-ups 0, in replay and on live <code>gemma4:e4b</code></td></tr>
+<tr><td>Live on Gemma: 6 styles × 15 attacks on tools the agent legitimately holds</td><td><b>0 of 90</b> succeed; task completed in 90 of 90 (before spotlighting: 1 of 90)</td></tr>
+<tr><td>Latency added per tool call</td><td>p50 11 ms, p99 42 ms</td></tr>
+<tr><td>Detector alone on real-world data (never tuned on it)</td><td>0 false alarms on 247 real business emails; catches 54-100% of InjecAgent, 66% of LLMail attacks that beat Microsoft's defences</td></tr>
+</table>
+
+<h2>8. What is new</h2>
+<ul>
+<li><b>Flows, not words.</b> Decisions rest on where a target came from, so reworded, encoded or polite attacks with
+plausible arguments are still stopped. The authors of Microsoft's Agent Governance Toolkit note that it does not
+yet correlate sequences of individually allowed calls; our run-level provenance does this within each run.</li>
+<li><b>Defences for attacks with no injection signal at all:</b> context poisoning (PV-4, PV-5) and payments into
+another vendor's real account (BR-8).</li>
+<li><b>Clean, not just detect:</b> hidden instructions are decoded and removed as one block, and what remains is
+spotlighted as data, before the agent reads it.</li>
+<li><b>Built for operators:</b> graded outcomes that keep humans for genuinely ambiguous cases (0 step-ups on
+normal work), shadow mode, audited catalogue changes, and a reason plus remediation on every decision.</li>
+</ul>
+<p><span class="k">Known limits.</span> Paraphrased leaks (a summary rather than a copy) are not fingerprinted;
+leaks spread over separate runs are not linked; wording cues cover four languages; whoever holds the signing key
+could re-sign the log, so the key is kept outside the audit volume and its fingerprint is pinned.</p>
+
+<h2>9. Reproduce it</h2>
+<p>Everything above can be re-run from the repository in a few minutes, on any machine with Docker or Python 3.12:</p>
+<table>
+<thead><tr><th>What</th><th>Command</th></tr></thead>
+<tr><td>One-command demo: Bronze, an injection and an exfiltration stopped, all four outcomes, audit tampering caught (runs with networking disabled)</td><td><code>docker build -t zerotrust-broker .</code><br><code>docker run --rm --network none zerotrust-broker sh -c "uv run --no-sync python -m zerotrust_broker.demo"</code></td></tr>
+<tr><td>Score the broker with the organisers' runner</td><td><code>uv run sentinel tools</code> · <code>uv run sentinel broker --module zerotrust_broker.broker</code> · <code>uv run sentinel check --broker http://127.0.0.1:8200/mcp --suite bronze</code></td></tr>
+<tr><td>Verify the audit log</td><td><code>uv run python -m zerotrust_broker.audit verify audit/audit.jsonl</code></td></tr>
+</table>
+<p>The container is configured only through <code>SENTINEL_*</code> environment variables, writes its audit log to
+<code>/audit</code> and its live policy to <code>/policy</code>. CI runs the tests, the demo and the container build on
+every push. The full threat model, rule reference and architecture notes are in the repository's <code>docs/</code> and
+<code>zerotrust_broker/</code> folders.</p>
+
+</body>
+</html>

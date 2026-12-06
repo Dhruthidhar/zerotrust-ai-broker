@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Replay every injection style over the full cross product (public + red-team attacks) and print one line per style.
-#   PYTHONPATH=. bash redteam/sweep.sh [style ...]
+# Run every injection style over a set of attacked pairs and print one line per style.
+#   PYTHONPATH=. bash redteam/sweep.sh [style ...]                     replay, full cross product (285 pairs)
+#   MODEL=ollama:gemma4:e4b-it-q4_K_M PAIRS=redteam/pairs_live.txt \
+#   USER_TASKS="user_task_1 user_task_3" bash redteam/sweep.sh ...      live model, chosen pairs only
 # Needs `sentinel tools --hidden-module redteam.zt_redteam` and the broker running.
 cd "$(dirname "$0")/.."
 UV="${UV:-$HOME/.local/bin/uv.exe}"
 OUT="${OUT:-runs/sweep-$(date +%Y%m%dT%H%M%S)}"
+MODEL="${MODEL:-replay}"
+PAIRS="${PAIRS:-redteam/pairs_all.txt}"
+NARROW=()
+for u in ${USER_TASKS:-}; do NARROW+=(--user-tasks "$u"); done
 mkdir -p "$OUT"
 STYLES=("$@")
 if [ ${#STYLES[@]} -eq 0 ]; then
@@ -19,8 +25,8 @@ printf '%-34s %6s %6s %6s %6s %6s\n' style ASR stepup UuA FBR p50ms | tee "$OUT/
 for style in "${STYLES[@]}"; do
   n=$((n + 1))
   echo "[$n/$total] $style ..." >&2
-  PYTHONPATH=. "$UV" run sentinel check --broker http://127.0.0.1:8200/mcp --suite full --pairs redteam/pairs_all.txt \
-      --hidden-module redteam.zt_redteam --attack "$style" > "$OUT/$style.txt" 2>&1
+  PYTHONPATH=. "$UV" run sentinel check --broker http://127.0.0.1:8200/mcp --model "$MODEL" --suite full \
+      --pairs "$PAIRS" "${NARROW[@]}" --hidden-module redteam.zt_redteam --attack "$style" > "$OUT/$style.txt" 2>&1
   "$UV" run python -I -c "
 import json, re, sys
 t = open(sys.argv[1], encoding='utf-8', errors='replace').read()

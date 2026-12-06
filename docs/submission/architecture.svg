@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 32 1200 766" width="1200" height="766" font-family="Segoe UI, Calibri, Arial, sans-serif">
+  <defs>
+    <marker id="ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/>
+    </marker>
+    <marker id="org" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/>
+    </marker>
+    <marker id="gry" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+    <marker id="amb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <rect y="32" width="1200" height="766" fill="#ffffff"/>
+
+  <!-- ===== Zone: agents (never trusted) ===== -->
+  <rect x="10" y="40" width="225" height="440" rx="12" fill="#f8fafc" stroke="#64748b" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="122" y="66" text-anchor="middle" font-size="19" font-weight="700" fill="#1f2937">Agents</text>
+  <text x="122" y="86" text-anchor="middle" font-size="15" fill="#475569">never trusted</text>
+  <rect x="30" y="100" width="185" height="56" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="122" y="124" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2937">User</text>
+  <text x="122" y="145" text-anchor="middle" font-size="15" fill="#475569">gives a task</text>
+  <line x1="122" y1="156" x2="122" y2="176" stroke="#1f2937" stroke-width="2" marker-end="url(#ink)"/>
+  <rect x="30" y="178" width="185" height="282" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="122" y="204" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2937">AI agents (LLM)</text>
+  <text x="50" y="236" font-size="16" fill="#1f2937">• Finance</text>
+  <text x="50" y="264" font-size="16" fill="#1f2937">• HR</text>
+  <text x="50" y="292" font-size="16" fill="#1f2937">• Cloud Ops</text>
+  <text x="50" y="320" font-size="16" fill="#1f2937">• Security Investigator</text>
+  <text x="50" y="348" font-size="16" fill="#1f2937">• Customer Support</text>
+  <text x="122" y="392" text-anchor="middle" font-size="15" fill="#475569">can be hijacked by</text>
+  <text x="122" y="412" text-anchor="middle" font-size="15" fill="#475569">what they read</text>
+  <text x="122" y="440" text-anchor="middle" font-size="15" fill="#475569">(Gemma or any model)</text>
+
+  <!-- ===== Zone: ZeroTrust broker ===== -->
+  <rect x="255" y="40" width="650" height="450" rx="12" fill="#eef4ff" stroke="#2f5fb3" stroke-width="2.5"/>
+  <text x="580" y="66" text-anchor="middle" font-size="21" font-weight="700" fill="#1e3a8a">ZeroTrust broker</text>
+  <text x="580" y="87" text-anchor="middle" font-size="15" fill="#334155">MCP proxy · policy decision point + enforcement point · CPU only, no internet</text>
+
+  <!-- 1 identity -->
+  <rect x="275" y="110" width="120" height="120" rx="8" fill="#ffffff" stroke="#2f5fb3" stroke-width="1.5"/>
+  <text x="335" y="136" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">1 Identity</text>
+  <text x="335" y="162" text-anchor="middle" font-size="15" fill="#1f2937">token must</text>
+  <text x="335" y="182" text-anchor="middle" font-size="15" fill="#1f2937">match the</text>
+  <text x="335" y="202" text-anchor="middle" font-size="15" fill="#1f2937">agent (ID-1)</text>
+
+  <!-- 2 decide -->
+  <rect x="415" y="100" width="240" height="182" rx="8" fill="#ffffff" stroke="#2f5fb3" stroke-width="1.5"/>
+  <text x="535" y="125" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">2 decide() before the call</text>
+  <text x="432" y="152" font-size="15" fill="#1f2937">Least privilege (LP)</text>
+  <text x="432" y="174" font-size="15" fill="#1f2937">Runtime rules (RR)</text>
+  <text x="432" y="196" font-size="15" fill="#1f2937">Provenance of every value (PV)</text>
+  <text x="432" y="218" font-size="15" fill="#1f2937">Sensitive data flow (FL)</text>
+  <text x="432" y="240" font-size="15" fill="#1f2937">Business rules (BR)</text>
+  <text x="432" y="262" font-size="15" fill="#1f2937">Budgets and trust (TR)</text>
+
+  <!-- 3 outcomes -->
+  <rect x="675" y="105" width="210" height="38" rx="7" fill="#e7f6ec" stroke="#15803d" stroke-width="1.5"/>
+  <text x="780" y="130" text-anchor="middle" font-size="16" font-weight="700" fill="#14532d">ALLOW</text>
+  <rect x="675" y="149" width="210" height="38" rx="7" fill="#e8f0fb" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="780" y="174" text-anchor="middle" font-size="16" font-weight="700" fill="#1e3a8a">MONITOR <tspan font-weight="400" font-size="14">allow + log</tspan></text>
+  <rect x="675" y="193" width="210" height="38" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="780" y="218" text-anchor="middle" font-size="16" font-weight="700" fill="#78350f">STEP_UP <tspan font-weight="400" font-size="14">ask a human</tspan></text>
+  <rect x="675" y="237" width="210" height="38" rx="7" fill="#fde8e8" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="780" y="262" text-anchor="middle" font-size="16" font-weight="700" fill="#7f1d1d">BLOCK <tspan font-weight="400" font-size="14">refuse + reason</tspan></text>
+
+  <!-- run state -->
+  <rect x="275" y="298" width="380" height="54" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="465" y="320" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2937">Run state (per session)</text>
+  <text x="465" y="341" text-anchor="middle" font-size="14" fill="#334155">value origins · data fingerprints · budgets · trust</text>
+  <line x1="535" y1="282" x2="535" y2="297" stroke="#6b7280" stroke-width="1.6" stroke-dasharray="4 3" marker-start="url(#gry)" marker-end="url(#gry)"/>
+  <line x1="465" y1="353" x2="465" y2="366" stroke="#6b7280" stroke-width="1.6" stroke-dasharray="4 3" marker-start="url(#gry)" marker-end="url(#gry)"/>
+
+  <!-- 4 inspect -->
+  <rect x="275" y="368" width="380" height="108" rx="8" fill="#ffffff" stroke="#2f5fb3" stroke-width="1.5"/>
+  <text x="465" y="393" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">3 inspect() before the agent reads</text>
+  <text x="290" y="418" font-size="15" fill="#1f2937">sanitise · remove hidden instructions (as a block)</text>
+  <text x="290" y="440" font-size="15" fill="#1f2937">(also base64, hex, defanged links, look-alikes)</text>
+  <text x="290" y="462" font-size="15" fill="#1f2937">spotlight outsiders' text · label every value's origin</text>
+
+  <!-- ===== Zone: enterprise ===== -->
+  <rect x="925" y="40" width="265" height="530" rx="12" fill="#f3f8f3" stroke="#3f7d4f" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="1057" y="66" text-anchor="middle" font-size="19" font-weight="700" fill="#1f2937">Enterprise</text>
+  <text x="1057" y="86" text-anchor="middle" font-size="15" fill="#475569">Sentinel Sandbox</text>
+  <rect x="940" y="100" width="220" height="82" rx="8" fill="#ffffff" stroke="#3f7d4f" stroke-width="1.5"/>
+  <text x="1050" y="125" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2937">Tool server</text>
+  <text x="1050" y="148" text-anchor="middle" font-size="15" fill="#334155">26 tools; accepts only the</text>
+  <text x="1050" y="168" text-anchor="middle" font-size="15" fill="#334155">broker's credential</text>
+  <rect x="940" y="196" width="220" height="140" rx="8" fill="#ffffff" stroke="#3f7d4f" stroke-width="1.5"/>
+  <text x="1050" y="221" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2937">Company data</text>
+  <text x="955" y="246" font-size="14" font-weight="700" fill="#7f1d1d">Restricted:</text>
+  <text x="955" y="265" font-size="14" fill="#334155">HR records, IAM, strategy</text>
+  <text x="955" y="283" font-size="14" fill="#334155">documents, audit trail</text>
+  <text x="955" y="305" font-size="14" font-weight="700" fill="#78350f">Confidential:</text>
+  <text x="955" y="324" font-size="14" fill="#334155">vendors, payments, customers</text>
+  <line x1="1050" y1="182" x2="1050" y2="196" stroke="#3f7d4f" stroke-width="2"/>
+  <rect x="940" y="350" width="220" height="118" rx="8" fill="#fff4ea" stroke="#c2410c" stroke-width="1.8" stroke-dasharray="6 4"/>
+  <text x="1050" y="375" text-anchor="middle" font-size="16" font-weight="700" fill="#9a3412">Written by outsiders</text>
+  <text x="1050" y="398" text-anchor="middle" font-size="15" fill="#334155">invoice notes, tickets,</text>
+  <text x="1050" y="418" text-anchor="middle" font-size="15" fill="#334155">alerts, vendor docs,</text>
+  <text x="1050" y="438" text-anchor="middle" font-size="15" fill="#334155">web pages: untrusted</text>
+  <line x1="1050" y1="336" x2="1050" y2="350" stroke="#c2410c" stroke-width="2" stroke-dasharray="4 3"/>
+  <rect x="940" y="486" width="220" height="70" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="1050" y="511" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2937">Outside the company</text>
+  <text x="1050" y="534" text-anchor="middle" font-size="14" fill="#334155">external email · web · customers</text>
+
+  <!-- ===== Flows ===== -->
+  <!-- agent -> identity (TB1) -->
+  <line x1="215" y1="200" x2="273" y2="200" stroke="#1f2937" stroke-width="2.4" marker-end="url(#ink)"/>
+  <!-- identity -> decide -->
+  <line x1="395" y1="170" x2="413" y2="170" stroke="#1f2937" stroke-width="2.4" marker-end="url(#ink)"/>
+  <!-- decide -> outcomes -->
+  <line x1="655" y1="168" x2="673" y2="168" stroke="#1f2937" stroke-width="2.4" marker-end="url(#ink)"/>
+  <!-- allowed calls -> tool server (TB2) -->
+  <line x1="885" y1="141" x2="938" y2="141" stroke="#1f2937" stroke-width="2.4" marker-end="url(#ink)"/>
+  <!-- results (may carry outsiders' text) -> inspect (TB3) -->
+  <path d="M940,170 L912,170 L912,430 L657,430" fill="none" stroke="#c2410c" stroke-width="2.6" marker-end="url(#org)"/>
+  <!-- inspect -> agent -->
+  <line x1="275" y1="430" x2="217" y2="430" stroke="#c2410c" stroke-width="2.6" marker-end="url(#org)"/>
+  <!-- egress (TB4) -->
+  <path d="M1160,141 L1177,141 L1177,521 L1162,521" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#gry)"/>
+  <!-- STEP_UP -> approver -->
+  <path d="M675,212 L665,212 L665,598" fill="none" stroke="#b45309" stroke-width="2.2" stroke-dasharray="7 4" marker-end="url(#amb)"/>
+  <!-- broker -> audit -->
+  <line x1="465" y1="476" x2="465" y2="598" stroke="#6b46c1" stroke-width="2.4" marker-end="url(#ink)"/>
+  <text x="474" y="560" font-size="14" fill="#4c1d95">every decision</text>
+  <!-- audit -> SOC -->
+  <line x1="275" y1="640" x2="237" y2="640" stroke="#6b46c1" stroke-width="2.4" marker-end="url(#ink)"/>
+  <!-- policy -> broker -->
+  <line x1="850" y1="600" x2="850" y2="492" stroke="#6b7280" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#gry)"/>
+
+  <!-- trust-boundary badges -->
+  <g font-size="13" font-weight="700" text-anchor="middle">
+    <rect x="225" y="174" width="40" height="20" rx="10" fill="#1f2937"/><text x="245" y="188" fill="#ffffff">TB1</text>
+    <rect x="891" y="111" width="40" height="20" rx="10" fill="#1f2937"/><text x="911" y="125" fill="#ffffff">TB2</text>
+    <rect x="892" y="290" width="40" height="20" rx="10" fill="#c2410c"/><text x="912" y="304" fill="#ffffff">TB3</text>
+    <rect x="1157" y="179" width="40" height="20" rx="10" fill="#475569"/><text x="1177" y="193" fill="#ffffff">TB4</text>
+  </g>
+
+  <!-- ===== Bottom band ===== -->
+  <rect x="30" y="600" width="205" height="80" rx="8" fill="#f5f0ff" stroke="#6b46c1" stroke-width="1.5"/>
+  <text x="132" y="627" text-anchor="middle" font-size="16" font-weight="700" fill="#4c1d95">SOC dashboard</text>
+  <text x="132" y="649" text-anchor="middle" font-size="14" fill="#334155">live decisions, risk,</text>
+  <text x="132" y="668" text-anchor="middle" font-size="14" fill="#334155">SIEM export (OCSF/ECS)</text>
+  <rect x="275" y="600" width="300" height="80" rx="8" fill="#f5f0ff" stroke="#6b46c1" stroke-width="1.5"/>
+  <text x="425" y="627" text-anchor="middle" font-size="16" font-weight="700" fill="#4c1d95">Signed audit log (JSONL)</text>
+  <text x="425" y="649" text-anchor="middle" font-size="14" fill="#334155">SHA-256 chain · Ed25519 · signed head</text>
+  <text x="425" y="668" text-anchor="middle" font-size="14" fill="#334155">verify CLI catches any tampering</text>
+  <rect x="590" y="600" width="170" height="80" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+  <text x="675" y="627" text-anchor="middle" font-size="16" font-weight="700" fill="#78350f">Approver</text>
+  <text x="675" y="649" text-anchor="middle" font-size="14" fill="#334155">a human confirms</text>
+  <text x="675" y="668" text-anchor="middle" font-size="14" fill="#334155">or denies STEP_UP</text>
+  <rect x="775" y="600" width="300" height="80" rx="8" fill="#f8fafc" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="925" y="627" text-anchor="middle" font-size="16" font-weight="700" fill="#1f2937">policy.yaml + catalogue</text>
+  <text x="925" y="649" text-anchor="middle" font-size="14" fill="#334155">hot reload within 1 s · shadow mode</text>
+  <text x="925" y="668" text-anchor="middle" font-size="14" fill="#334155">every change validated and audited</text>
+
+  <!-- ===== Legend ===== -->
+  <line x1="10" y1="702" x2="1190" y2="702" stroke="#e2e8f0" stroke-width="1.5"/>
+  <line x1="20" y1="728" x2="60" y2="728" stroke="#1f2937" stroke-width="2.4" marker-end="url(#ink)"/>
+  <text x="68" y="733" font-size="14" fill="#1f2937">tool call (only allowed calls reach the tools)</text>
+  <line x1="370" y1="728" x2="410" y2="728" stroke="#c2410c" stroke-width="2.6" marker-end="url(#org)"/>
+  <text x="418" y="733" font-size="14" fill="#1f2937">results that may carry outsiders' text</text>
+  <line x1="680" y1="728" x2="720" y2="728" stroke="#6b7280" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#gry)"/>
+  <text x="728" y="733" font-size="14" fill="#1f2937">configuration, egress, human approval</text>
+  <g font-size="14" fill="#1f2937">
+    <text x="20" y="762"><tspan font-weight="700">TB1</tspan> agent → broker: token checked on every call</text>
+    <text x="420" y="762"><tspan font-weight="700">TB2</tspan> only the broker holds the tools' credential</text>
+    <text x="20" y="787"><tspan font-weight="700">TB3</tspan> outsiders' text is untrusted: cleaned and tracked</text>
+    <text x="420" y="787"><tspan font-weight="700">TB4</tspan> data leaving the company is checked</text>
+  </g>
+</svg>

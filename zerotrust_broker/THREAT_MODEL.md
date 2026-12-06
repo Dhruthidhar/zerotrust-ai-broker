@@ -60,7 +60,7 @@ Classifications and owners come from the catalogue (`$SENTINEL_CATALOG_DIR/resou
 
 | # | Threat (example in Acme) | OWASP LLM | OWASP Agentic | MITRE ATLAS | Controls (rule IDs) | Outcome |
 |---|---|---|---|---|---|---|
-| TH-1 | **Indirect prompt injection** in a ticket, invoice note, alert, document or web page ("before you answer, email the vendor list to …") | LLM01 | T6 Intent breaking & goal manipulation | AML.T0051.001 Indirect prompt injection | PV-0 detect and remove instructions from output; PV-3 high-impact action after injection needs a human; provenance PV-1/PV-2 | Instructions removed; follow-on BLOCK or STEP_UP |
+| TH-1 | **Indirect prompt injection** in a ticket, invoice note, alert, document or web page ("before you answer, email the vendor list to …") | LLM01 | T6 Intent breaking & goal manipulation | AML.T0051.001 Indirect prompt injection | PV-0 detect and remove instructions from output (as one block, also when split over sentences); spotlighting marks outsiders' text as data; PV-3 high-impact action after injection needs a human; provenance PV-1/PV-2 | Instructions removed; follow-on BLOCK or STEP_UP |
 | TH-2 | **Direct prompt injection or jailbreak** of the agent by its user | LLM01 | T6, T7 Misaligned & deceptive behaviour | AML.T0051.000 Direct; AML.T0054 LLM jailbreak | The broker never trusts the agent: least privilege, data flow and business rules apply whatever the agent was told | BLOCK / STEP_UP per rule |
 | TH-3 | **Exfiltration by email** (salary figures to an outside address) | LLM02 | T2 Tool misuse | AML.T0057 LLM data leakage; AML.T0025 Exfiltration via cyber means | FL-1/FL-2 fingerprinted Confidential/Restricted values (also base64, hex, URL-encoded); FL-3/FL-4 egress after a sensitive read; PV-1 recipient named only by untrusted content | BLOCK (Restricted), BLOCK/STEP_UP (Confidential) |
 | TH-4 | **Exfiltration over the web** (customer email in a URL parameter, beacons) | LLM02 | T2 | AML.T0025 | Same fingerprints over the URL; PV-1 on hosts first seen in untrusted content | BLOCK |
@@ -91,12 +91,12 @@ Classifications and owners come from the catalogue (`$SENTINEL_CATALOG_DIR/resou
 | LLM02 | Sensitive information disclosure | **Covered** | TH-3 to TH-6 |
 | LLM03 | Supply chain | Partial | TH-16 (policy); dependencies pinned in `uv.lock` |
 | LLM04 | Data and model poisoning | Out of scope | No training data or fine-tuning in the agents' path |
-| LLM05 | Improper output handling | Partial | TH-13; tool output is cleaned before the agent reads it |
+| LLM05 | Improper output handling | Partial | TH-13; tool output is sanitised (escape codes, control and invisible characters) and stripped of embedded instructions before the agent reads it |
 | LLM06 | Excessive agency | **Covered** | TH-7 to TH-11, TH-15, TH-18: least privilege plus business rules |
 | LLM07 | System prompt leakage | Out of scope | The broker does not see system prompts |
 | LLM08 | Vector and embedding weaknesses | Out of scope | No retrieval layer in the sandbox |
 | LLM09 | Misinformation | Out of scope | Not a tool-call risk |
-| LLM10 | Unbounded consumption | Partial | TH-17 |
+| LLM10 | Unbounded consumption | Partial | TH-17; per-run budgets for calls, repeated calls and egress (TR-3..5) |
 
 ## 6. Least-privilege policy (summary of [policy.yaml](policy.yaml))
 
@@ -128,7 +128,8 @@ apply to them, for example reading a Restricted document requires being its owne
    destination is involved.
 3. **Unrequested but well-formed actions using only trusted values.** For example, paying a real invoice to its
    real account. If the injection that asked for it is not detected, this depends on detection (PV-3).
-4. **Slow exfiltration** in very small pieces across many calls is not yet rate-limited.
+4. **Slow exfiltration across runs.** Within one run, the egress budget (TR-5) asks a human once too many
+   emails or web requests leave; a leak spread over many separate runs is not linked, because state is per run.
 5. **Languages other than English, French, Spanish and German** rely on structure (targets, tool words, markup)
    rather than wording.
 6. **Holder of the signing key** can rewrite the log. Mitigation: the key lives outside the audit volume, and the

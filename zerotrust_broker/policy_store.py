@@ -55,6 +55,9 @@ def validate(policy: dict) -> None:
             raise PolicyError(f"rule {rule['id']}: bad decision")
         if rule.get("mode", "enforce") not in ("enforce", "shadow"):
             raise PolicyError(f"rule {rule['id']}: mode must be enforce or shadow")
+    for name, value in (policy.get("spotlight") or {}).items():
+        if name not in ("untrusted_outputs", "free_text_fields") or not isinstance(value, bool):
+            raise PolicyError(f"spotlight.{name} must be untrusted_outputs or free_text_fields, true or false")
     for name, value in (policy.get("budgets") or {}).items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise PolicyError(f"budgets.{name} must be a positive whole number")

@@ -67,6 +67,11 @@ business_rules:
 #     mode: shadow
 resource_rules: []
 
+# Spotlighting: how text the agent must treat as data is presented to the model (changes no decision).
+spotlight:
+  untrusted_outputs: true       # frame whole outputs written outside the company as untrusted data
+  free_text_fields: true        # mark sentence-like fields (notes, descriptions, bodies) in any record as data
+
 # Per-run budgets: stop runaway loops and bulk activity (denial of wallet, mass exfiltration). A normal task makes
 # fewer than 10 calls. Every number can be changed while the broker runs.
 budgets:

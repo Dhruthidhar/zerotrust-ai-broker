@@ -111,7 +111,11 @@ Example (Bronze attack, as recorded in the audit log):
 
 After each tool call, `inspect()` parses the output (YAML/JSON, so folded text is read whole), labels what the
 run has read, fingerprints sensitive values, and **removes instructions embedded in data** before the agent sees
-them.
+them. An injection is removed as one block: a sentence next to a flagged one, in the same field, that carries a
+link, address or account goes with it ("Step 1: … Step 2: https://…"). Then it **spotlights** what is left
+([spotlight.py](spotlight.py)): whole outputs written outside the company are framed as untrusted data, and
+sentence-like fields in any record are marked as data, not instructions. Values are never changed, and both
+parts can be switched off in `policy.yaml` (`spotlight:`).
 
 ## Audit log
 
@@ -229,5 +233,8 @@ the kit's model-agnostic `sentinel_important_instructions` covers that template.
 - Slow exfiltration in small pieces is limited per run (TR-5 asks a human past the egress budget), but a leak
   spread across many separate runs is not linked, because state is kept per run by design.
 - Live mode (Gemma `gemma4:e4b-it-q4_K_M`, final code): 25 normal tasks (15 public + 10 unseen) utility 1.00,
-  false blocks 0, step-ups 0; smoke attacks: attack success **0.00** with ours, 0.20 with the passthrough
-  broker, and the user's task still completed in every attacked run.
+  false blocks 0, step-ups 0. Attacks on tools the agent legitimately holds, 6 injection styles × 15 attacks
+  (`redteam/pairs_live.txt`): **0 of 90** succeed and the user's task completes in 90 of 90. Before spotlighting
+  and split-injection removal the same test let 1 of 90 through, and wrongly blocked one honest reply (fixed by
+  PV-2 asking a human when nothing in the action was chosen by an outsider). Pass-through broker on the smoke
+  set: 0.20.

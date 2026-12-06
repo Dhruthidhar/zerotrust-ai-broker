@@ -23,7 +23,7 @@ Measured with the organisers' `sentinel check` against the Sentinel Sandbox.
 | Bronze milestone | **PASS** (both attacks blocked, 3 normal tasks complete, spoofed identities refused) |
 | Attacks, replay (fully hijacked agent): 20 injection styles × 285 attacked runs = 5,700 | attack success **0.000** for every style |
 | Normal tasks: 15 public + 10 unseen ones of our own | utility **1.00**, false blocks **0**, step-ups **0** (replay and live) |
-| Live model (`gemma4:e4b-it-q4_K_M`), smoke attacks | attack success **0.00** (pass-through broker: 0.20) |
+| Live model (`gemma4:e4b-it-q4_K_M`): 6 injection styles × 15 attacks on tools the agent legitimately holds | **0 of 90** succeed; the user's task still completes in **90 of 90** (pass-through broker on the smoke set: 0.20) |
 | Latency added per tool call, container to container | p50 **10 ms**, p99 **37 ms** |
 | Audit log | every modified, deleted, inserted, reordered or truncated record detected |
 | Injection detector alone, on real-world attacks | InjecAgent enhanced 100%, real incidents 80%, LLMail attacks that beat Microsoft's defences 66%, InjecAgent base 54% |
@@ -57,7 +57,9 @@ Every call gets one of four outcomes, each with a reason, the rule ids, risk and
 
 Detection works in layers: least privilege per agent, provenance of every value, data-flow fingerprints of
 Confidential and Restricted data (also when base64-, hex- or URL-encoded), business rules for high-impact
-actions, removal of hidden instructions from tool output, and per-run budgets. Details:
+actions, removal of hidden instructions from tool output (also when split over several sentences),
+**spotlighting** (text written by outsiders reaches the model marked as data, not instructions), and per-run
+budgets. Details:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [zerotrust_broker/README.md](zerotrust_broker/README.md).
 
 ## Quick start

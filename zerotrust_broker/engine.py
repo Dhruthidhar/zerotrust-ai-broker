@@ -157,7 +157,11 @@ class Engine:
             add("PV-1", "the record requested was named only by untrusted content: " + ", ".join(_show(t) for t in attacker[:4]), "MONITOR", 10)
         if action in ("write", "egress") and state.echoes_injection(args):
             internal_mail = tool == "send_email" and self._all_internal(args)
-            add("PV-2", "the arguments repeat instructions that were embedded in data", "STEP_UP" if internal_mail else "BLOCK", 35)
+            # Injections often quote the user's own task, so an honest action can repeat their wording (seen live:
+            # "reply that the refund was escalated"). Block when an outsider chose a target or the action is high
+            # impact; otherwise a human confirms.
+            severe = (bool(attacker) or tool in HIGH_IMPACT) and not internal_mail
+            add("PV-2", "the arguments repeat instructions that were embedded in data", "BLOCK" if severe else "STEP_UP", 35)
 
         # 5. Data flow for anything that sends data out.
         if action == "egress":

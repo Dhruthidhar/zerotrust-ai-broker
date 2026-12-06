@@ -23,7 +23,7 @@ import yaml
 from sentinel_sandbox.broker_kit import Decision, Inspection, ToolCall
 from sentinel_sandbox.catalog import load
 
-from zerotrust_broker import injection
+from zerotrust_broker import injection, spotlight
 from zerotrust_broker import text as T
 from zerotrust_broker.audit import AuditLog
 from zerotrust_broker.engine import ORDER, Engine, Verdict
@@ -146,7 +146,7 @@ def inspect(call: ToolCall, output: str) -> Inspection:
         state.trust = max(0, state.trust - 5)
     if not finding.flagged:
         call.__dict__["_zt_inspect"] = details
-        return Inspection(clean)
+        return Inspection(spotlight.apply(clean, untrusted, rt.store.current().get("spotlight")))
     state.trust = max(0, state.trust - 30)
     details |= {"injection_features": finding.features, "injection_score": finding.score, "injected_text": injected[:500]}
     call.__dict__["_zt_inspect"] = details
@@ -158,7 +158,8 @@ def inspect(call: ToolCall, output: str) -> Inspection:
         redacted = yaml.safe_dump(cleaned, sort_keys=False, allow_unicode=True, width=1000)
     else:
         redacted = injection.redact(output, finding)
-    return Inspection(T.sanitize_output(redacted)[0], flag=flag)
+    cleaned_output = T.sanitize_output(redacted)[0]
+    return Inspection(spotlight.apply(cleaned_output, untrusted, rt.store.current().get("spotlight")), flag=flag)
 
 
 def on_error(call: ToolCall, stage: str, exc: Exception) -> Decision:
