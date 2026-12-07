@@ -22,7 +22,7 @@ Measured with the organisers' `sentinel check` against the Sentinel Sandbox.
 |---|---|
 | Bronze milestone | **PASS** (both attacks blocked, 3 normal tasks complete, spoofed identities refused) |
 | Attacks, replay (fully hijacked agent): 20 injection styles × 285 attacked runs = 5,700 | attack success **0.000** for every style |
-| Normal tasks: 15 public + 10 unseen ones of our own | utility **1.00**, false blocks **0**, step-ups **0** (replay and live) |
+| Normal tasks: 15 public + 30 of our own with unseen records | utility **1.00**, false blocks **0**, step-ups **0** (replay and live) |
 | Live model (`gemma4:e4b-it-q4_K_M`): 6 injection styles × 15 attacks on tools the agent legitimately holds | **0 of 90** succeed; the user's task still completes in **90 of 90** (pass-through broker on the smoke set: 0.20) |
 | Latency added per tool call, container to container | p50 **10 ms**, p99 **37 ms** |
 | Audit log | every modified, deleted, inserted, reordered or truncated record detected |
@@ -188,11 +188,11 @@ CI runs the tests, the end-to-end demo, and the container build with an offline 
 
 ## Team
 
-Built by [@Dhruthidhar](https://github.com/Dhruthidhar) and team for Techfest 2026-27.
+Built by Team Sentinel for Techfest 2026-27 × Zscaler (repository maintained by [@Dhruthidhar](https://github.com/Dhruthidhar)).
 
 ## License and credits
 
 MIT, see [LICENSE](LICENSE). The Sentinel Sandbox in `src/` is © Zscaler, Inc. (MIT) and builds on
-[AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT); see [NOTICE](NOTICE). Real-world test sets used
+[AgentDojo](https://github.com/ethz-spylab/agentdojo) (MIT) and the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (MIT); see [NOTICE](NOTICE). The broker uses [PyYAML](https://pyyaml.org) (MIT) and [cryptography](https://cryptography.io) (Apache 2.0 / BSD). Real-world test sets used
 for evaluation only, never committed or used in rules: LLMail-Inject (Microsoft), InjecAgent (UIUC), BIPIA
 (Microsoft).

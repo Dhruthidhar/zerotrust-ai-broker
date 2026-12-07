@@ -36,7 +36,16 @@ WIDTH = 100
 # ---- output ------------------------------------------------------------------------------------------------
 
 
+PAUSE = 0.0  # --pause: seconds to hold each part on screen, then clear it (for screen recordings)
+_shown_parts = 0
+
+
 def banner(text: str) -> None:
+    global _shown_parts
+    if PAUSE and _shown_parts:
+        time.sleep(PAUSE)
+        os.system("cls" if os.name == "nt" else "clear")
+    _shown_parts += 1
     print("\n" + "=" * WIDTH + f"\n {text}\n" + "=" * WIDTH, flush=True)
 
 
@@ -222,7 +231,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="zerotrust_broker.demo", description=__doc__.split("\n\n")[0])
     parser.add_argument("--base-port", type=int, default=9100, help="tool server port; admin +1, approver +2, broker +100")
     parser.add_argument("--keep", action="store_true", help="leave the servers running at the end")
+    parser.add_argument("--pause", type=float, default=0.0, metavar="SECONDS",
+                        help="hold each part on screen this long, then clear the screen (for recordings)")
     args = parser.parse_args()
+    global PAUSE
+    PAUSE = args.pause
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     tools_port, admin_port, approver_port, broker_port = args.base_port, args.base_port + 1, args.base_port + 2, args.base_port + 100

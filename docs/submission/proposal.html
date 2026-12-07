@@ -4,17 +4,18 @@
 <meta charset="utf-8">
 <title>ZeroTrust Broker - Technical Proposal</title>
 <style>
-  @page { size: A4; margin: 13mm 15mm 14mm 15mm;
+  @page { size: A4; margin: 11mm 15mm 12mm 15mm;
           @bottom-right { content: "ZeroTrust Broker · Technical proposal · page " counter(page) " of " counter(pages);
                           font: 11pt Calibri, "Segoe UI", sans-serif; color: #64748b; } }
   @page wide { size: A4 landscape; margin: 8mm 12mm 11mm 12mm;
           @bottom-right { content: "ZeroTrust Broker · Technical proposal · page " counter(page) " of " counter(pages);
                           font: 11pt Calibri, "Segoe UI", sans-serif; color: #64748b; } }
-  html { font: 11pt/1.24 Calibri, "Segoe UI", Arial, sans-serif; color: #1f2937; }
+  html { font: 11pt/1.21 Calibri, "Segoe UI", Arial, sans-serif; color: #1f2937; }
   body { margin: 0; }
   h1 { font-size: 19pt; margin: 0 0 1mm; color: #1e3a8a; letter-spacing: -0.2pt; }
   h2 { font-size: 13pt; margin: 3.2mm 0 1.2mm; color: #1e3a8a; border-bottom: 1.2pt solid #c7d5f2; padding-bottom: 0.6mm; }
   h3 { font-size: 11pt; margin: 2mm 0 0.6mm; color: #1e3a8a; }
+  h2, h3 { break-after: avoid; page-break-after: avoid; }
   p { margin: 0 0 1.4mm; text-align: justify; hyphens: auto; }
   .meta { font-size: 11pt; color: #475569; margin-bottom: 2.2mm; }
   .meta b { color: #1f2937; }
@@ -48,7 +49,7 @@
 
 <h1>ZeroTrust Broker: Zero Trust enforcement for enterprise AI agents</h1>
 <div class="meta">Technical proposal · <b>ZeroTrust AI: Securing the Agentic Enterprise</b> · Techfest 2026-27 × Zscaler ·
-Team: <b>Dhruthidhar and team</b> · Code (MIT): <b>github.com/Dhruthidhar/zerotrust-ai-broker</b>, commit <b>927b305</b></div>
+Team: <b>Sentinel</b> · Code (MIT): <b>github.com/Dhruthidhar/zerotrust-ai-broker</b>, tag <b>round1-submission</b></div>
 
 <div class="summary">
 <p><b>Problem.</b> Enterprise AI agents act on whatever they read. One hidden sentence in a support ticket, an invoice
@@ -62,7 +63,7 @@ address, account, link and target came from, and stops actions whose target was 
 however politely, cleverly or obscurely the instruction was worded.</p>
 <p><b>Results</b> (organisers' <code>sentinel check</code>): Bronze <b>PASS</b>; <b>0 of 120</b> public attacks and
 <b>0 of 5,700</b> attacks across 20 injection styles succeed in replay, and <b>0 of 90</b> live on Gemma; <b>0</b>
-false blocks and <b>0</b> step-ups on 25 normal tasks, in replay and live; about <b>11 ms</b> added per tool call.</p>
+false blocks and <b>0</b> step-ups on 45 normal tasks in replay, 0 false blocks live; about <b>4 ms</b> added per tool call at the median.</p>
 </div>
 
 <h2>1. Threat model</h2>
@@ -73,7 +74,7 @@ catalogue, never from our code.</p>
 <p><span class="k">Adversaries.</span> (1) Outsiders who write text the agents read: vendors, customers, web page
 owners. This is the main threat. (2) A malicious or careless user. (3) A stolen or spoofed agent identity. (4) An
 insider who edits the audit trail. (5) A broken or over-permissive policy change.</p>
-<p><span class="k">Trust boundaries</span> (Figure 1). <b>TB1</b> agent → broker: agents are never trusted; identity is a
+<p><span class="k">Trust boundaries</span> (see the Architecture Diagram). <b>TB1</b> agent → broker: agents are never trusted; identity is a
 bearer token checked on every call. <b>TB2</b> broker → tools: only the broker holds the tool credential.
 <b>TB3</b> data → agent: text written outside the company (catalogue flag <code>contains_external_content</code>) is
 untrusted, and so is free text inside trusted records. <b>TB4</b> company → outside: email, web requests and customer
@@ -121,7 +122,7 @@ Catalogue changes (a reclassified resource, a new agent) apply live, are audited
 every write, every egress and every sensitive read fails closed (BLOCK).</p>
 
 <h2>3. Architecture</h2>
-<p>Figure 1 (next page) shows where the broker sits, the trust boundaries and the data flows.</p>
+<p>The Architecture Diagram (<code>architecture.pdf</code>, in the same folder) shows where the broker sits, the trust boundaries TB1 to TB4 and the data flows. Every call passes <code>decide()</code> before it reaches a tool, and every result passes <code>inspect()</code> before the agent reads it.</p>
 <p><span class="k">Framework.</span> An MCP proxy on the Sentinel broker kit (Python 3.12). The kit carries the
 MCP traffic; our code implements <code>decide()</code> and <code>inspect()</code>. There is no LLM inside the broker,
 so decisions are deterministic, explainable and fast, and an injected model cannot argue its way past them.</p>
@@ -132,12 +133,6 @@ turn an ALLOW into a MONITOR, never into a block.</p>
 tokens read from the judges' catalogue. No internet at run time (tested with networking disabled), ready in under
 10 s, within 4 vCPU and 8 GB. Docker Compose runs it with the sandbox; CI runs every test, the demo and the container build on each push.</p>
 
-<section class="wide">
-<div class="fig"><img src="architecture.svg" alt="ZeroTrust broker architecture"></div>
-<div class="figcap"><b>Figure 1.</b> Where the broker sits, trust boundaries TB1 to TB4, and the data flows. Every
-call passes <code>decide()</code> before it reaches a tool, and every result passes <code>inspect()</code> before the
-agent reads it. Only allowed calls reach the tools; step-ups go to a human; every decision is written to the signed log.</div>
-</section>
 
 <h2>4. Detection approach</h2>
 <p>Six independent layers. An attack has to get past all of them, and the strongest ones do not depend on wording.</p>
@@ -193,7 +188,7 @@ are chained with SHA-256 and each is signed with Ed25519; a signed head anchors 
 pinned. The <code>verify</code> command detects modified, inserted, deleted, reordered and truncated records, and
 forged re-hashing. There is a human-readable view and OCSF/ECS export for SIEMs. Agent and broker credentials are
 scrubbed from every record; policy reloads and catalogue changes are recorded too. The real-time <b>SOC dashboard</b>
-(bonus) shows decisions, risk and flagged events, and re-verifies the log every 5 seconds.</p>
+shows decisions, risk and flagged events, and re-verifies the log every 5 seconds. <b>Bonus features claimed:</b> the SOC dashboard and <b>Adaptive Trust</b> (TR-2, Section 5): each agent's trust falls after blocks and recovers with clean calls.</p>
 
 <h2>7. Evaluation so far</h2>
 <table>
@@ -201,9 +196,9 @@ scrubbed from every record; policy reloads and catalogue changes are recorded to
 <tr><td>Bronze milestone</td><td><b>PASS</b>: 2 of 2 attacks blocked, 3 of 3 tasks completed, 3 of 3 spoofed identities refused</td></tr>
 <tr><td>Public attacks, replay (fully hijacked agent)</td><td><b>0 of 120</b> succeed; the user's task still completes in 120 of 120</td></tr>
 <tr><td>Our hidden-style suite: 20 injection styles × 285 attacked runs</td><td><b>0 of 5,700</b> succeed; 0 false blocks</td></tr>
-<tr><td>Normal tasks: 15 public + 10 unseen ones of our own</td><td>utility 1.00, false blocks 0, step-ups 0, in replay and on live <code>gemma4:e4b</code></td></tr>
+<tr><td>Normal tasks: 15 public + 30 of our own with unseen records</td><td>replay: utility 1.00, false blocks 0, step-ups 0; live on <code>gemma4:e4b</code>: 0 false blocks in 85 runs</td></tr>
 <tr><td>Live on Gemma: 6 styles × 15 attacks on tools the agent legitimately holds</td><td><b>0 of 90</b> succeed; task completed in 90 of 90 (before spotlighting: 1 of 90)</td></tr>
-<tr><td>Latency added per tool call</td><td>p50 11 ms, p99 42 ms</td></tr>
+<tr><td>Latency per tool call, p50 / p99</td><td>10.2 / 24.7 ms with the broker; 5.8 / 8.3 ms through a pass-through proxy (+4.4 ms at the median)</td></tr>
 <tr><td>Detector alone on real-world data (never tuned on it)</td><td>0 false alarms on 247 real business emails; catches 54-100% of InjecAgent, 66% of LLMail attacks that beat Microsoft's defences</td></tr>
 </table>
 
@@ -235,6 +230,7 @@ could re-sign the log, so the key is kept outside the audit volume and its finge
 <code>/audit</code> and its live policy to <code>/policy</code>. CI runs the tests, the demo and the container build on
 every push. The full threat model, rule reference and architecture notes are in the repository's <code>docs/</code> and
 <code>zerotrust_broker/</code> folders.</p>
+<p><span class="k">Credits.</span> Sentinel Sandbox and broker kit (© Zscaler, MIT), AgentDojo (MIT), MCP Python SDK (MIT), PyYAML (MIT), cryptography (Apache 2.0 / BSD). LLMail-Inject, InjecAgent and BIPIA were used only for measurement.</p>
 
 </body>
 </html>

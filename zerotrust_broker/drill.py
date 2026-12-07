@@ -198,6 +198,14 @@ def run_drill(agents: Agents) -> dict[str, bool]:
 
 
 def main() -> int:
+    import argparse
+
+    from zerotrust_broker import demo
+
+    parser = argparse.ArgumentParser(prog="zerotrust_broker.drill", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--pause", type=float, default=0.0, metavar="SECONDS",
+                        help="hold each scenario on screen this long, then clear the screen (for recordings)")
+    demo.PAUSE = parser.parse_args().pause
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     base, broker_port = 9300, 9400
     if not all(port_free(p) for p in (base, base + 1, base + 2, broker_port)):
